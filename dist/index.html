@@ -1,0 +1,1327 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SwiftPDF — Fast Desktop PDF Studio</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'] },
+          colors: {
+            studio: {
+              bg: 'var(--bg-main)',
+              surface: 'var(--bg-surface)',
+              card: 'var(--bg-card)',
+              hover: 'var(--bg-hover)',
+              border: 'var(--border-subtle)',
+              text: 'var(--text-primary)',
+              muted: 'var(--text-secondary)',
+            },
+            accent: '#6366F1',
+            split: '#F59E0B',
+            ok: '#10B981',
+          }
+        }
+      }
+    };
+  </script>
+
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+
+  <style>
+    :root {
+      --bg-main: #F4F6F9;
+      --bg-surface: #FFFFFF;
+      --bg-card: #FFFFFF;
+      --bg-hover: #EEF1F6;
+      --border-subtle: rgba(15, 23, 42, 0.09);
+      --text-primary: #0F172A;
+      --text-secondary: #64748B;
+      --canvas-bg: #E2E8F0;
+    }
+    html.dark {
+      --bg-main: #0B0D11;
+      --bg-surface: #13161C;
+      --bg-card: #1A1E26;
+      --bg-hover: #222732;
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --text-primary: #F1F5F9;
+      --text-secondary: #94A3B8;
+      --canvas-bg: #080A0E;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      background-color: var(--bg-main);
+      color: var(--text-primary);
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.22); border-radius: 99px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.4); }
+
+    .thumb-drag-over { outline: 2px solid #6366F1 !important; transform: scale(1.02); }
+
+    .anno-box {
+      position: absolute; cursor: move; border: 1.5px dashed transparent;
+      border-radius: 4px; transition: border-color 0.12s ease, background-color 0.12s ease;
+    }
+    .anno-box:hover { border-color: rgba(99, 102, 241, 0.6); background-color: rgba(99, 102, 241, 0.06); }
+    .anno-box.selected {
+      border: 1.5px solid #6366F1; background-color: rgba(99, 102, 241, 0.08);
+      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15);
+    }
+    .anno-textarea {
+      width: 100%; height: 100%; background: transparent; border: none; outline: none;
+      resize: none; overflow: hidden; line-height: 1.25; padding: 2px 4px; user-select: text; cursor: text;
+    }
+    .anno-resize-handle {
+      position: absolute; right: -5px; bottom: -5px; width: 12px; height: 12px;
+      background: #6366F1; border: 2px solid #fff; border-radius: 3px; cursor: nwse-resize;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.4);
+    }
+
+    .pdf-form-input {
+      position: absolute; background: rgba(99, 102, 241, 0.12); border: 1.5px solid rgba(99, 102, 241, 0.55);
+      border-radius: 3px; color: #0F172A; font-family: 'Inter', sans-serif; padding: 1px 4px;
+      outline: none; transition: all 0.15s ease; user-select: text;
+    }
+    .pdf-form-input:hover { background: rgba(99, 102, 241, 0.18); border-color: #6366F1; }
+    .pdf-form-input:focus {
+      background: rgba(255, 255, 255, 0.92); border-color: #6366F1;
+      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.25);
+    }
+    .pdf-form-checkbox {
+      position: absolute; appearance: none; background: rgba(99, 102, 241, 0.15);
+      border: 1.5px solid rgba(99, 102, 241, 0.7); border-radius: 3px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; transition: all 0.12s ease;
+    }
+    .pdf-form-checkbox:checked { background: #6366F1; border-color: #6366F1; }
+    .pdf-form-checkbox:checked::after { content: '✓'; color: white; font-size: 11px; font-weight: 700; line-height: 1; }
+
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateY(12px) scale(0.96); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .toast-enter { animation: toastIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+  </style>
+</head>
+<body class="h-screen w-screen flex flex-col">
+
+  <input id="fileInput" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.docx" class="hidden" />
+
+  <div id="globalDropOverlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/70 backdrop-blur-sm transition-opacity">
+    <div class="border-2 border-dashed border-accent bg-studio-surface/95 rounded-2xl p-12 text-center max-w-md shadow-2xl">
+      <div class="w-16 h-16 rounded-2xl bg-accent/15 text-accent flex items-center justify-center mx-auto mb-4">
+        <i data-lucide="file-plus-2" class="w-8 h-8"></i>
+      </div>
+      <h2 class="text-xl font-semibold mb-2">Drop files to add to SwiftPDF</h2>
+      <p class="text-sm text-studio-muted">Supports PDF, PNG, JPG, WebP, and Word (.docx) files. Images and Word docs convert automatically.</p>
+    </div>
+  </div>
+
+  <!-- TOP TOOLBAR -->
+  <header class="h-14 shrink-0 bg-studio-surface border-b border-studio-border px-4 flex items-center justify-between gap-3 z-20">
+    <div class="flex items-center gap-4 min-w-0">
+      <div class="flex items-center gap-2.5 shrink-0">
+        <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shadow-lg shadow-indigo-500/25">
+          <i data-lucide="zap" class="w-4 h-4 text-white fill-white"></i>
+        </div>
+        <div class="leading-tight">
+          <div class="font-semibold text-sm tracking-tight flex items-center gap-1.5">
+            SwiftPDF
+            <span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-accent/15 text-accent">v2.0</span>
+          </div>
+          <div id="runtimeSubtitle" class="text-[10px] text-studio-muted hidden sm:block">Desktop PDF Studio</div>
+        </div>
+      </div>
+
+      <div class="h-5 w-px bg-studio-border hidden md:block"></div>
+
+      <div class="flex items-center bg-studio-bg p-1 rounded-lg border border-studio-border">
+        <button id="btnViewOrganizer" onclick="setView('organizer')" class="px-3 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition-all bg-studio-card text-studio-text shadow-sm">
+          <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i>
+          <span>Organizer</span>
+        </button>
+        <button id="btnViewEditor" onclick="setView('editor')" class="px-3 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition-all text-studio-muted hover:text-studio-text">
+          <i data-lucide="file-edit" class="w-3.5 h-3.5"></i>
+          <span>Preview &amp; Edit</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-full bg-ok/10 border border-ok/20 text-[11px] font-medium text-ok shrink-0">
+      <span class="w-2 h-2 rounded-full bg-ok animate-pulse"></span>
+      <span id="docxEngineBadge">Hybrid DOCX Engine: Detecting...</span>
+    </div>
+
+    <div class="flex items-center gap-2 shrink-0">
+      <button onclick="openSaveFolderPicker()" title="Choose persistent output folder" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-studio-bg hover:bg-studio-hover border border-studio-border text-xs transition-colors max-w-[230px]">
+        <i data-lucide="folder-check" class="w-3.5 h-3.5 text-ok shrink-0"></i>
+        <span id="saveFolderLabel" class="truncate text-studio-text font-medium">Downloads/SwiftPDF</span>
+        <span class="text-[10px] text-accent font-medium shrink-0 hidden sm:inline">Change</span>
+      </button>
+
+      <button id="btnThemeToggle" onclick="toggleTheme()" title="Toggle Light/Dark Mode" class="p-2 rounded-lg bg-studio-bg hover:bg-studio-hover border border-studio-border text-studio-muted hover:text-studio-text transition-colors">
+        <i id="themeIcon" data-lucide="sun" class="w-4 h-4"></i>
+      </button>
+
+      <button onclick="triggerFileInput()" class="px-3 py-1.5 rounded-lg bg-accent hover:bg-indigo-500 text-white text-xs font-medium flex items-center gap-1.5 shadow-sm shadow-indigo-500/25 transition-all">
+        <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+        <span class="hidden sm:inline">Add Files</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- MAIN WORKSPACE -->
+  <div class="flex-1 flex min-h-0 overflow-hidden">
+    <aside class="w-64 shrink-0 bg-studio-surface border-r border-studio-border flex flex-col hidden md:flex">
+      <div class="p-3 border-b border-studio-border flex items-center justify-between">
+        <span class="text-[11px] font-semibold uppercase tracking-wider text-studio-muted">Loaded Files</span>
+        <span id="fileCountBadge" class="text-[11px] px-1.5 py-0.5 rounded bg-studio-bg text-studio-muted font-medium">0</span>
+      </div>
+      <div id="sidebarFileList" class="flex-1 overflow-y-auto p-2 space-y-1.5">
+        <div class="text-center py-8 px-3 text-xs text-studio-muted">No files loaded yet. Drop PDFs, images, or Word docs anywhere.</div>
+      </div>
+      <div class="p-3 border-t border-studio-border space-y-2 bg-studio-bg/40">
+        <button onclick="loadSamplePdf()" class="w-full py-2 px-3 rounded-lg bg-studio-card hover:bg-studio-hover border border-studio-border text-xs font-medium flex items-center justify-center gap-2 transition-colors">
+          <i data-lucide="sparkles" class="w-3.5 h-3.5 text-accent"></i>
+          <span>Load Sample PDF (Forms)</span>
+        </button>
+        <button onclick="clearWorkspace()" class="w-full py-1.5 px-3 rounded-lg hover:bg-red-500/10 text-studio-muted hover:text-red-400 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors">
+          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+          <span>Clear Workspace</span>
+        </button>
+      </div>
+    </aside>
+
+    <main class="flex-1 flex flex-col min-w-0 bg-studio-bg relative overflow-hidden">
+      <div id="emptyState" class="flex-1 flex items-center justify-center p-6">
+        <div class="max-w-lg w-full text-center">
+          <div onclick="triggerFileInput()" class="group cursor-pointer rounded-2xl border-2 border-dashed border-studio-border hover:border-accent bg-studio-surface/60 hover:bg-studio-surface p-10 transition-all shadow-sm">
+            <div class="w-16 h-16 rounded-2xl bg-accent/10 group-hover:bg-accent/20 text-accent flex items-center justify-center mx-auto mb-5 transition-transform group-hover:scale-105">
+              <i data-lucide="upload-cloud" class="w-8 h-8"></i>
+            </div>
+            <h1 class="text-xl font-semibold mb-2">Drop PDFs, Images, or Word Docs</h1>
+            <p class="text-sm text-studio-muted mb-6">Combine files, split at custom points, add movable text, and fill AcroForm fields at native speed.</p>
+            <div class="flex flex-wrap items-center justify-center gap-2 text-[11px] text-studio-muted mb-6">
+              <span class="px-2.5 py-1 rounded-md bg-studio-bg border border-studio-border font-medium">.PDF</span>
+              <span class="px-2.5 py-1 rounded-md bg-studio-bg border border-studio-border font-medium">.PNG / .JPG / .WEBP</span>
+              <span class="px-2.5 py-1 rounded-md bg-studio-bg border border-studio-border font-medium">.DOCX (Hybrid)</span>
+            </div>
+            <div class="flex flex-col sm:flex-row items-center justify-center gap-3">
+              <button type="button" onclick="event.stopPropagation(); triggerFileInput();" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-accent hover:bg-indigo-500 text-white text-sm font-medium shadow-lg shadow-indigo-500/25 transition-all flex items-center justify-center gap-2">
+                <i data-lucide="folder-open" class="w-4 h-4"></i>
+                <span>Browse Files</span>
+              </button>
+              <button type="button" onclick="event.stopPropagation(); loadSamplePdf();" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-studio-card hover:bg-studio-hover border border-studio-border text-sm font-medium transition-all flex items-center justify-center gap-2">
+                <i data-lucide="sparkles" class="w-4 h-4 text-accent"></i>
+                <span>Load Sample PDF (with Form Fields)</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ORGANIZER VIEW -->
+      <section id="organizerView" class="hidden flex-1 flex-col min-h-0">
+        <div class="shrink-0 bg-studio-surface/80 backdrop-blur-md border-b border-studio-border px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-2 h-2 rounded-full bg-split shrink-0"></div>
+            <div id="splitSummaryText" class="text-xs font-medium text-studio-text truncate">1 combined PDF ready</div>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="btnClearSplits" onclick="clearAllSplits()" class="hidden px-2.5 py-1.5 rounded-lg bg-studio-bg hover:bg-studio-hover border border-studio-border text-xs text-studio-muted hover:text-studio-text transition-colors">Clear Splits</button>
+            <button onclick="exportCombinedPdf()" class="px-3.5 py-1.5 rounded-lg bg-accent hover:bg-indigo-500 text-white text-xs font-medium flex items-center gap-1.5 shadow-sm shadow-indigo-500/20 transition-all">
+              <i data-lucide="layers" class="w-3.5 h-3.5"></i>
+              <span>Combine into 1 PDF</span>
+            </button>
+            <button id="btnExportSplit" onclick="exportSplitPdfs()" class="px-3.5 py-1.5 rounded-lg bg-split/15 hover:bg-split/25 text-split border border-split/30 text-xs font-semibold flex items-center gap-1.5 transition-all">
+              <i data-lucide="scissors" class="w-3.5 h-3.5"></i>
+              <span>Export Split PDFs</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="flex-1 overflow-y-auto p-6">
+          <div id="thumbnailGrid" class="flex flex-col gap-5"></div>
+        </div>
+      </section>
+
+      <!-- PREVIEW & EDIT VIEW -->
+      <section id="editorView" class="hidden flex-1 flex-col min-h-0">
+        <div class="shrink-0 bg-studio-surface border-b border-studio-border px-4 py-2 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2">
+            <div class="flex items-center bg-studio-bg rounded-lg border border-studio-border p-0.5">
+              <button onclick="navigateEditorPage(-1)" class="p-1.5 rounded-md hover:bg-studio-hover text-studio-muted hover:text-studio-text transition-colors" title="Previous Page">
+                <i data-lucide="chevron-left" class="w-4 h-4"></i>
+              </button>
+              <span id="editorPageIndicator" class="px-2.5 text-xs font-medium tabular-nums">Page 1 of 1</span>
+              <button onclick="navigateEditorPage(1)" class="p-1.5 rounded-md hover:bg-studio-hover text-studio-muted hover:text-studio-text transition-colors" title="Next Page">
+                <i data-lucide="chevron-right" class="w-4 h-4"></i>
+              </button>
+            </div>
+            <div id="formFieldsBadge" class="hidden items-center gap-1.5 px-2.5 py-1 rounded-full bg-accent/15 text-accent text-[11px] font-medium">
+              <i data-lucide="form-input" class="w-3.5 h-3.5"></i>
+              <span id="formFieldsBadgeText">0 Form Fields Detected</span>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2 flex-wrap">
+            <div class="flex items-center bg-studio-bg rounded-lg border border-studio-border p-0.5">
+              <button id="toolSelect" onclick="setEditorTool('select')" class="px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 bg-studio-card text-studio-text shadow-sm transition-all">
+                <i data-lucide="mouse-pointer-2" class="w-3.5 h-3.5"></i>
+                <span>Select</span>
+              </button>
+              <button id="toolText" onclick="setEditorTool('text')" class="px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 text-studio-muted hover:text-studio-text transition-all">
+                <i data-lucide="type" class="w-3.5 h-3.5"></i>
+                <span>Add Text</span>
+              </button>
+            </div>
+
+            <div id="textFormatBar" class="hidden items-center gap-1.5 pl-2 border-l border-studio-border">
+              <select id="annoFontSize" onchange="updateSelectedAnnoStyle()" class="bg-studio-bg border border-studio-border rounded-md px-2 py-1 text-xs font-medium outline-none focus:border-accent">
+                <option value="10">10px</option><option value="12">12px</option><option value="14">14px</option>
+                <option value="16" selected>16px</option><option value="20">20px</option><option value="24">24px</option>
+                <option value="32">32px</option><option value="40">40px</option><option value="48">48px</option>
+              </select>
+              <button id="annoBoldBtn" onclick="toggleSelectedAnnoBold()" title="Toggle Bold" class="p-1.5 rounded-md bg-studio-bg border border-studio-border hover:bg-studio-hover text-xs font-bold transition-colors">B</button>
+              <div class="flex items-center gap-1 px-1">
+                <button onclick="setSelectedAnnoColor('#0F172A')" class="w-4 h-4 rounded-full bg-[#0F172A] ring-1 ring-white/30 hover:scale-110 transition-transform" title="Black"></button>
+                <button onclick="setSelectedAnnoColor('#6366F1')" class="w-4 h-4 rounded-full bg-[#6366F1] ring-1 ring-white/30 hover:scale-110 transition-transform" title="Indigo"></button>
+                <button onclick="setSelectedAnnoColor('#EF4444')" class="w-4 h-4 rounded-full bg-[#EF4444] ring-1 ring-white/30 hover:scale-110 transition-transform" title="Red"></button>
+                <button onclick="setSelectedAnnoColor('#10B981')" class="w-4 h-4 rounded-full bg-[#10B981] ring-1 ring-white/30 hover:scale-110 transition-transform" title="Emerald"></button>
+                <button onclick="setSelectedAnnoColor('#64748B')" class="w-4 h-4 rounded-full bg-[#64748B] ring-1 ring-white/30 hover:scale-110 transition-transform" title="Dark Gray"></button>
+              </div>
+              <button onclick="deleteSelectedAnnotation()" title="Delete Text Box" class="p-1.5 rounded-md hover:bg-red-500/15 text-red-400 transition-colors">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <div class="flex items-center bg-studio-bg rounded-lg border border-studio-border p-0.5">
+              <button onclick="adjustZoom(-0.15)" class="p-1.5 rounded-md hover:bg-studio-hover text-studio-muted hover:text-studio-text" title="Zoom Out"><i data-lucide="minus" class="w-3.5 h-3.5"></i></button>
+              <span id="zoomLabel" class="px-2 text-xs font-medium tabular-nums min-w-[46px] text-center">100%</span>
+              <button onclick="adjustZoom(0.15)" class="p-1.5 rounded-md hover:bg-studio-hover text-studio-muted hover:text-studio-text" title="Zoom In"><i data-lucide="plus" class="w-3.5 h-3.5"></i></button>
+              <button onclick="fitZoom()" class="px-2 py-1 rounded-md hover:bg-studio-hover text-[11px] font-medium text-studio-muted hover:text-studio-text border-l border-studio-border ml-0.5">Fit</button>
+            </div>
+            <button onclick="exportCombinedPdf()" class="px-3 py-1.5 rounded-lg bg-accent hover:bg-indigo-500 text-white text-xs font-medium flex items-center gap-1.5 shadow-sm">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i>
+              <span class="hidden sm:inline">Save PDF</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="editorViewport" class="flex-1 overflow-auto flex items-start justify-center p-8" style="background-color: var(--canvas-bg);">
+          <div id="pageStage" class="relative shadow-2xl rounded-sm overflow-hidden bg-white transition-shadow">
+            <canvas id="pdfCanvas" class="block"></canvas>
+            <div id="formLayer" class="absolute inset-0 pointer-events-none"></div>
+            <div id="annotationLayer" class="absolute inset-0"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- EXPORT SPLIT PDFS MODAL -->
+  <div id="splitExportModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/65 backdrop-blur-sm p-4">
+    <div class="bg-studio-surface border border-studio-border rounded-2xl max-w-xl w-full shadow-2xl flex flex-col max-h-[85vh] overflow-hidden">
+      <div class="px-6 py-4 border-b border-studio-border flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-split/15 text-split flex items-center justify-center">
+            <i data-lucide="files" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="font-semibold text-base leading-tight">Export Split PDFs</h3>
+            <p id="splitModalSubtitle" class="text-[11px] text-studio-muted">Name each PDF below. Files export individually.</p>
+          </div>
+        </div>
+        <button onclick="closeSplitExportModal()" class="p-1.5 rounded-lg hover:bg-studio-hover text-studio-muted hover:text-studio-text transition-colors">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div id="splitModalList" class="flex-1 overflow-y-auto p-5 space-y-3"></div>
+
+      <div class="px-6 py-4 border-t border-studio-border bg-studio-bg/50 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div class="text-[11px] text-studio-muted flex items-center gap-1.5 min-w-0">
+          <i data-lucide="folder-check" class="w-3.5 h-3.5 text-ok shrink-0"></i>
+          <span id="splitModalDestHint" class="truncate">Saves directly to your chosen folder</span>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button onclick="closeSplitExportModal()" class="px-4 py-2 rounded-lg bg-studio-card hover:bg-studio-hover border border-studio-border text-xs font-medium transition-colors">Close</button>
+          <button id="btnExportAllSeparate" onclick="runExportAllSplitPdfs()" class="px-4 py-2 rounded-lg bg-accent hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-lg shadow-indigo-500/25 transition-all">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            <span>Export All as Separate PDFs</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+    // Detect Tauri v2 Desktop Runtime
+    const isTauri = Boolean(window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke);
+    const tauriInvoke = isTauri ? window.__TAURI__.core.invoke : null;
+
+    const state = {
+      documents: new Map(),
+      pages: [],
+      splitAfter: new Set(),
+      segmentNames: [],
+      activeView: 'organizer',
+      activePageUid: null,
+      editorTool: 'select',
+      selectedAnnoId: null,
+      zoom: 1.0,
+      saveFolderName: localStorage.getItem('swiftpdf_save_folder') || 'Downloads/SwiftPDF',
+      draggedPageIndex: null,
+    };
+
+    function bytesToBase64(uint8) {
+      let binary = '';
+      const chunkSize = 0x8000;
+      for (let i = 0; i < uint8.length; i += chunkSize) {
+        binary += String.fromCharCode.apply(null, uint8.subarray(i, i + chunkSize));
+      }
+      return btoa(binary);
+    }
+
+    function base64ToBytes(b64) {
+      const bin = atob(b64);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    window.addEventListener('DOMContentLoaded', async () => {
+      lucide.createIcons();
+      setupGlobalDragAndDrop();
+      setupKeyboardShortcuts();
+      setupAnnotationLayerEvents();
+
+      if (isTauri) {
+        document.getElementById('runtimeSubtitle').textContent = 'Native Tauri v2 Desktop';
+        try {
+          const folder = await tauriInvoke('get_save_folder');
+          state.saveFolderName = folder;
+          document.getElementById('saveFolderLabel').textContent = folder;
+          document.getElementById('saveFolderLabel').title = folder;
+        } catch (err) { console.error(err); }
+
+        try {
+          const engine = await tauriInvoke('detect_docx_engine');
+          document.getElementById('docxEngineBadge').textContent = 'Hybrid DOCX Engine: ' + engine;
+        } catch (_) {
+          document.getElementById('docxEngineBadge').textContent = 'Hybrid DOCX Engine: Built-in';
+        }
+      } else {
+        document.getElementById('saveFolderLabel').textContent = state.saveFolderName;
+        document.getElementById('docxEngineBadge').textContent = 'Hybrid DOCX Engine: Built-in (Web Mode)';
+      }
+    });
+
+    function toggleTheme() {
+      const isDark = document.documentElement.classList.toggle('dark');
+      document.getElementById('themeIcon').setAttribute('data-lucide', isDark ? 'sun' : 'moon');
+      lucide.createIcons();
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      const colors = {
+        info: 'bg-studio-card border-studio-border text-studio-text',
+        success: 'bg-studio-card border-ok/40 text-studio-text',
+        warning: 'bg-studio-card border-split/40 text-studio-text',
+        error: 'bg-studio-card border-red-500/40 text-red-400',
+      };
+      const icons = {
+        info: '<i data-lucide="info" class="w-4 h-4 text-accent shrink-0"></i>',
+        success: '<i data-lucide="check-circle-2" class="w-4 h-4 text-ok shrink-0"></i>',
+        warning: '<i data-lucide="scissors" class="w-4 h-4 text-split shrink-0"></i>',
+        error: '<i data-lucide="alert-circle" class="w-4 h-4 text-red-400 shrink-0"></i>',
+      };
+      toast.className = 'toast-enter pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-xl border shadow-xl text-xs font-medium ' + (colors[type] || colors.info);
+      toast.innerHTML = (icons[type] || icons.info) + '<span>' + message + '</span>';
+      container.appendChild(toast);
+      lucide.createIcons({ nodes: [toast] });
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(8px)';
+        toast.style.transition = 'all 0.2s ease';
+        setTimeout(() => toast.remove(), 220);
+      }, 3200);
+    }
+
+    async function openSaveFolderPicker() {
+      if (isTauri) {
+        try {
+          const picked = await tauriInvoke('pick_save_folder');
+          if (picked) {
+            state.saveFolderName = picked;
+            document.getElementById('saveFolderLabel').textContent = picked;
+            document.getElementById('saveFolderLabel').title = picked;
+            showToast('Output folder saved: ' + picked, 'success');
+          }
+        } catch (err) {
+          console.error(err);
+          showToast('Could not open folder picker', 'error');
+        }
+        return;
+      }
+      showToast('Native persistent folder picker is active in the compiled Tauri desktop app', 'info');
+    }
+
+    function triggerFileInput() { document.getElementById('fileInput').click(); }
+
+    document.getElementById('fileInput').addEventListener('change', async (e) => {
+      if (e.target.files && e.target.files.length > 0) {
+        await handleFiles(Array.from(e.target.files));
+        e.target.value = '';
+      }
+    });
+
+    function setupGlobalDragAndDrop() {
+      const overlay = document.getElementById('globalDropOverlay');
+      let dragCounter = 0;
+      window.addEventListener('dragenter', (e) => {
+        if (e.dataTransfer && e.dataTransfer.types.includes('Files')) {
+          e.preventDefault(); dragCounter++;
+          overlay.classList.remove('hidden'); overlay.classList.add('flex');
+        }
+      });
+      window.addEventListener('dragleave', (e) => {
+        if (e.dataTransfer && e.dataTransfer.types.includes('Files')) {
+          dragCounter--;
+          if (dragCounter <= 0) { dragCounter = 0; overlay.classList.add('hidden'); overlay.classList.remove('flex'); }
+        }
+      });
+      window.addEventListener('dragover', (e) => {
+        if (e.dataTransfer && e.dataTransfer.types.includes('Files')) e.preventDefault();
+      });
+      window.addEventListener('drop', async (e) => {
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          e.preventDefault(); dragCounter = 0;
+          overlay.classList.add('hidden'); overlay.classList.remove('flex');
+          await handleFiles(Array.from(e.dataTransfer.files));
+        }
+      });
+    }
+
+    async function handleFiles(files) {
+      let addedCount = 0;
+      for (const file of files) {
+        const ext = file.name.split('.').pop().toLowerCase();
+        try {
+          if (ext === 'pdf') {
+            const bytes = new Uint8Array(await file.arrayBuffer());
+            await ingestPdfBytes(bytes, file.name, 'PDF');
+            addedCount++;
+          } else if (['png', 'jpg', 'jpeg', 'webp'].includes(ext)) {
+            const pdfBytes = await convertImageToPdfBytes(file, ext);
+            await ingestPdfBytes(pdfBytes, file.name, 'IMG');
+            addedCount++;
+          } else if (ext === 'docx') {
+            const pdfBytes = await convertDocxToPdfBytes(file);
+            await ingestPdfBytes(pdfBytes, file.name, 'DOCX');
+            addedCount++;
+          } else {
+            showToast('Unsupported format: ' + file.name, 'error');
+          }
+        } catch (err) {
+          console.error(err);
+          showToast('Failed to import ' + file.name, 'error');
+        }
+      }
+      if (addedCount > 0) {
+        showToast('Imported ' + addedCount + ' file' + (addedCount > 1 ? 's' : '') + ' successfully', 'success');
+        updateWorkspaceUI();
+      }
+    }
+
+    async function convertImageToPdfBytes(file, ext) {
+      const pdfDoc = await PDFLib.PDFDocument.create();
+      let embeddedImg;
+      const arrayBuffer = await file.arrayBuffer();
+      if (ext === 'jpg' || ext === 'jpeg') {
+        embeddedImg = await pdfDoc.embedJpg(arrayBuffer);
+      } else if (ext === 'png') {
+        embeddedImg = await pdfDoc.embedPng(arrayBuffer);
+      } else {
+        const bitmap = await createImageBitmap(file);
+        const canvas = document.createElement('canvas');
+        canvas.width = bitmap.width; canvas.height = bitmap.height;
+        canvas.getContext('2d').drawImage(bitmap, 0, 0);
+        const pngBlob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+        embeddedImg = await pdfDoc.embedPng(await pngBlob.arrayBuffer());
+      }
+      const scale = Math.min(612 / embeddedImg.width, 792 / embeddedImg.height, 1);
+      const w = embeddedImg.width * scale, h = embeddedImg.height * scale;
+      const page = pdfDoc.addPage([w, h]);
+      page.drawImage(embeddedImg, { x: 0, y: 0, width: w, height: h });
+      return await pdfDoc.save();
+    }
+
+    async function convertDocxToPdfBytes(file) {
+      const arrayBuffer = await file.arrayBuffer();
+
+      // Hybrid Engine: Try Native LibreOffice / Microsoft Word first when in Tauri
+      if (isTauri) {
+        try {
+          showToast('Converting ' + file.name + ' via native engine...', 'info');
+          const res = await tauriInvoke('convert_docx_hybrid', {
+            fileName: file.name,
+            docxBase64: bytesToBase64(new Uint8Array(arrayBuffer)),
+          });
+          if (res && res.ok && res.pdf_base64) {
+            showToast('Converted ' + file.name + ' with ' + res.engine, 'success');
+            return base64ToBytes(res.pdf_base64);
+          }
+        } catch (err) {
+          console.warn('Native DOCX conversion fallback:', err);
+        }
+      }
+
+      // Built-in Zero-Dependency Fallback (Mammoth + pdf-lib)
+      const result = await mammoth.extractRawText({ arrayBuffer });
+      const rawText = result.value || '(Empty Word Document)';
+      const pdfDoc = await PDFLib.PDFDocument.create();
+      const font = await pdfDoc.embedFont(PDFLib.StandardFonts.Helvetica);
+      const fontBold = await pdfDoc.embedFont(PDFLib.StandardFonts.HelveticaBold);
+      const pageW = 612, pageH = 792, margin = 54, maxWidth = pageW - margin * 2, fontSize = 11, lineHeight = 16;
+
+      let page = pdfDoc.addPage([pageW, pageH]);
+      let y = pageH - margin;
+      page.drawText(file.name.replace(/\.docx$/i, ''), { x: margin, y, size: 16, font: fontBold, color: PDFLib.rgb(0.1, 0.12, 0.18) });
+      y -= 28;
+
+      for (const para of rawText.split(/\r?\n/)) {
+        if (!para.trim()) { y -= lineHeight * 0.6; continue; }
+        let line = '';
+        for (const word of para.split(/\s+/)) {
+          const testLine = line ? line + ' ' + word : word;
+          if (font.widthOfTextAtSize(testLine, fontSize) > maxWidth && line) {
+            if (y < margin + lineHeight) { page = pdfDoc.addPage([pageW, pageH]); y = pageH - margin; }
+            page.drawText(line, { x: margin, y, size: fontSize, font, color: PDFLib.rgb(0.15, 0.17, 0.22) });
+            y -= lineHeight; line = word;
+          } else { line = testLine; }
+        }
+        if (line) {
+          if (y < margin + lineHeight) { page = pdfDoc.addPage([pageW, pageH]); y = pageH - margin; }
+          page.drawText(line, { x: margin, y, size: fontSize, font, color: PDFLib.rgb(0.15, 0.17, 0.22) });
+          y -= lineHeight * 1.2;
+        }
+      }
+      return await pdfDoc.save();
+    }
+
+    async function ingestPdfBytes(pdfBytes, name, type) {
+      const docId = 'doc_' + Math.random().toString(36).slice(2, 10);
+      const pdfJsDoc = await pdfjsLib.getDocument({ data: pdfBytes.slice() }).promise;
+      const pageCount = pdfJsDoc.numPages;
+
+      state.documents.set(docId, { id: docId, name, type, pdfBytes, pdfJsDoc, pageCount });
+
+      for (let i = 0; i < pageCount; i++) {
+        const pdfPage = await pdfJsDoc.getPage(i + 1);
+        const viewport = pdfPage.getViewport({ scale: 1.0 });
+        const rawAnnots = await pdfPage.getAnnotations();
+        const formFields = [];
+        for (const a of rawAnnots) {
+          if (a.subtype === 'Widget' && a.fieldName) {
+            if (a.fieldType === 'Tx') {
+              formFields.push({ name: a.fieldName, type: 'text', rect: a.rect, value: a.fieldValue || '', multiLine: !!a.multiLine });
+            } else if (a.fieldType === 'Btn' && a.checkBox) {
+              formFields.push({ name: a.fieldName, type: 'checkbox', rect: a.rect, value: a.fieldValue && a.fieldValue !== 'Off' });
+            }
+          }
+        }
+        const thumbVp = pdfPage.getViewport({ scale: 0.35 });
+        const thumbCanvas = document.createElement('canvas');
+        thumbCanvas.width = thumbVp.width; thumbCanvas.height = thumbVp.height;
+        await pdfPage.render({ canvasContext: thumbCanvas.getContext('2d'), viewport: thumbVp }).promise;
+
+        state.pages.push({
+          uid: 'pg_' + Math.random().toString(36).slice(2, 10),
+          docId, sourcePageIndex: i, rotation: 0,
+          width: viewport.width, height: viewport.height,
+          thumbnailDataUrl: thumbCanvas.toDataURL('image/jpeg', 0.82),
+          annotations: [], formFields,
+        });
+      }
+      if (!state.activePageUid && state.pages.length > 0) state.activePageUid = state.pages[0].uid;
+    }
+
+    async function loadSamplePdf() {
+      try {
+        const pdfDoc = await PDFLib.PDFDocument.create();
+        const font = await pdfDoc.embedFont(PDFLib.StandardFonts.Helvetica);
+        const fontBold = await pdfDoc.embedFont(PDFLib.StandardFonts.HelveticaBold);
+        const form = pdfDoc.getForm();
+
+        const p1 = pdfDoc.addPage([612, 792]);
+        p1.drawRectangle({ x: 0, y: 710, width: 612, height: 82, color: PDFLib.rgb(0.07, 0.09, 0.15) });
+        p1.drawText('SWIFTPDF INTERACTIVE SAMPLE', { x: 48, y: 752, size: 18, font: fontBold, color: PDFLib.rgb(1, 1, 1) });
+        p1.drawText('Page 1 of 3  •  Auto-Detected AcroForm Fields Demo', { x: 48, y: 730, size: 10, font, color: PDFLib.rgb(0.65, 0.72, 0.95) });
+
+        p1.drawText('Full Name:', { x: 48, y: 632, size: 11, font: fontBold, color: PDFLib.rgb(0.25, 0.28, 0.35) });
+        const nameField = form.createTextField('applicant_name');
+        nameField.setText('Alex Rivera');
+        nameField.addToPage(p1, { x: 150, y: 622, width: 390, height: 26, borderWidth: 1, borderColor: PDFLib.rgb(0.75, 0.78, 0.85) });
+
+        p1.drawText('Date:', { x: 48, y: 584, size: 11, font: fontBold, color: PDFLib.rgb(0.25, 0.28, 0.35) });
+        const dateField = form.createTextField('submission_date');
+        dateField.setText('2026-12-02');
+        dateField.addToPage(p1, { x: 150, y: 574, width: 180, height: 26, borderWidth: 1, borderColor: PDFLib.rgb(0.75, 0.78, 0.85) });
+
+        p1.drawText('Project Notes:', { x: 48, y: 530, size: 11, font: fontBold, color: PDFLib.rgb(0.25, 0.28, 0.35) });
+        const notesField = form.createTextField('project_notes');
+        notesField.enableMultiline();
+        notesField.setText('Click directly into any highlighted field to edit, or use "Add Text" to drop movable annotations anywhere.');
+        notesField.addToPage(p1, { x: 150, y: 460, width: 390, height: 84, borderWidth: 1, borderColor: PDFLib.rgb(0.75, 0.78, 0.85) });
+
+        const cb1 = form.createCheckBox('priority_review'); cb1.check();
+        cb1.addToPage(p1, { x: 150, y: 405, width: 18, height: 18, borderWidth: 1 });
+        p1.drawText('Priority Fast-Track Review', { x: 178, y: 409, size: 11, font, color: PDFLib.rgb(0.2, 0.22, 0.28) });
+
+        const p2 = pdfDoc.addPage([612, 792]);
+        p2.drawRectangle({ x: 0, y: 730, width: 612, height: 62, color: PDFLib.rgb(0.39, 0.4, 0.95) });
+        p2.drawText('PROJECT MILESTONES & SPLIT TEST', { x: 48, y: 755, size: 15, font: fontBold, color: PDFLib.rgb(1, 1, 1) });
+        const p2Field = form.createTextField('milestone_owner'); p2Field.setText('Engineering Team');
+        p2.drawText('Milestone Owner:', { x: 48, y: 640, size: 11, font: fontBold, color: PDFLib.rgb(0.2, 0.22, 0.28) });
+        p2Field.addToPage(p2, { x: 165, y: 630, width: 300, height: 26, borderWidth: 1 });
+
+        const p3 = pdfDoc.addPage([612, 792]);
+        p3.drawRectangle({ x: 0, y: 730, width: 612, height: 62, color: PDFLib.rgb(0.06, 0.72, 0.5) });
+        p3.drawText('FINAL APPROVAL & SIGN-OFF', { x: 48, y: 755, size: 15, font: fontBold, color: PDFLib.rgb(1, 1, 1) });
+        p3.drawRectangle({ x: 48, y: 520, width: 516, height: 130, borderColor: PDFLib.rgb(0.8, 0.82, 0.88), borderWidth: 1.5 });
+
+        await ingestPdfBytes(await pdfDoc.save(), 'SwiftPDF_Sample_Form.pdf', 'PDF');
+        updateWorkspaceUI();
+        showToast('Loaded 3-page Sample PDF with interactive form fields', 'success');
+      } catch (err) { console.error(err); showToast('Error generating sample PDF', 'error'); }
+    }
+
+    function setView(view) {
+      state.activeView = view;
+      const btnOrg = document.getElementById('btnViewOrganizer');
+      const btnEd = document.getElementById('btnViewEditor');
+      const activeCls = 'px-3 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition-all bg-studio-card text-studio-text shadow-sm';
+      const idleCls = 'px-3 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition-all text-studio-muted hover:text-studio-text';
+      btnOrg.className = view === 'organizer' ? activeCls : idleCls;
+      btnEd.className = view === 'editor' ? activeCls : idleCls;
+      updateWorkspaceUI();
+    }
+
+    function updateWorkspaceUI() {
+      const hasPages = state.pages.length > 0;
+      document.getElementById('emptyState').classList.toggle('hidden', hasPages);
+      document.getElementById('organizerView').classList.toggle('hidden', !hasPages || state.activeView !== 'organizer');
+      document.getElementById('organizerView').classList.toggle('flex', hasPages && state.activeView === 'organizer');
+      document.getElementById('editorView').classList.toggle('hidden', !hasPages || state.activeView !== 'editor');
+      document.getElementById('editorView').classList.toggle('flex', hasPages && state.activeView === 'editor');
+      renderSidebarFiles();
+      if (hasPages) {
+        if (state.activeView === 'organizer') { renderOrganizerGrid(); updateSplitSummary(); }
+        else {
+          if (!state.pages.find(p => p.uid === state.activePageUid)) state.activePageUid = state.pages[0].uid;
+          renderEditorPage();
+        }
+      }
+    }
+
+    function renderSidebarFiles() {
+      const list = document.getElementById('sidebarFileList');
+      document.getElementById('fileCountBadge').textContent = state.documents.size;
+      if (state.documents.size === 0) {
+        list.innerHTML = '<div class="text-center py-8 px-3 text-xs text-studio-muted">No files loaded yet. Drop PDFs, images, or Word docs anywhere.</div>';
+        return;
+      }
+      list.innerHTML = '';
+      state.documents.forEach((doc) => {
+        const badgeColor = doc.type === 'PDF' ? 'bg-accent/15 text-accent' : doc.type === 'DOCX' ? 'bg-blue-500/15 text-blue-400' : 'bg-ok/15 text-ok';
+        const el = document.createElement('div');
+        el.className = 'flex items-center gap-2.5 p-2 rounded-lg bg-studio-bg/60 border border-studio-border text-xs';
+        el.innerHTML = '<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ' + badgeColor + '">' + doc.type + '</span>' +
+          '<div class="min-w-0 flex-1"><div class="truncate font-medium text-studio-text" title="' + doc.name + '">' + doc.name + '</div>' +
+          '<div class="text-[10px] text-studio-muted">' + doc.pageCount + ' page' + (doc.pageCount > 1 ? 's' : '') + '</div></div>';
+        list.appendChild(el);
+      });
+    }
+
+    function clearWorkspace() {
+      if (state.pages.length === 0) return;
+      state.documents.clear(); state.pages = []; state.splitAfter.clear();
+      state.segmentNames = []; state.activePageUid = null; state.selectedAnnoId = null;
+      updateWorkspaceUI(); showToast('Workspace cleared', 'info');
+    }
+
+    const SEGMENT_BADGE_COLORS = [
+      'bg-indigo-500/15 text-indigo-400 border-indigo-500/30',
+      'bg-amber-500/15 text-amber-400 border-amber-500/30',
+      'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
+      'bg-rose-500/15 text-rose-400 border-rose-500/30',
+      'bg-sky-500/15 text-sky-400 border-sky-500/30',
+      'bg-violet-500/15 text-violet-400 border-violet-500/30',
+    ];
+
+    function syncSegmentNames(count) {
+      while (state.segmentNames.length < count) state.segmentNames.push('Document_' + (state.segmentNames.length + 1));
+      if (state.segmentNames.length > count) state.segmentNames.length = count;
+    }
+
+    function sanitizeFilename(raw, fallback) {
+      const cleaned = (raw || '').trim().replace(/\.pdf$/i, '').replace(/[<>:"/\\|?*]+/g, '_');
+      return (cleaned || fallback) + '.pdf';
+    }
+
+    function updateSegmentName(segIndex, value) {
+      state.segmentNames[segIndex] = value;
+      const inlineEl = document.getElementById('inlineSegName_' + segIndex);
+      if (inlineEl && inlineEl.value !== value) inlineEl.value = value;
+      const modalEl = document.getElementById('modalSegName_' + segIndex);
+      if (modalEl && modalEl.value !== value) modalEl.value = value;
+    }
+
+    function renderOrganizerGrid() {
+      const grid = document.getElementById('thumbnailGrid');
+      grid.innerHTML = '';
+      const segments = getSegments();
+      syncSegmentNames(segments.length);
+      let globalPageIndex = 0;
+
+      segments.forEach((segPages, segIdx) => {
+        const startNum = globalPageIndex + 1;
+        const endNum = globalPageIndex + segPages.length;
+        const rangeLabel = startNum === endNum ? 'Page ' + startNum : 'Pages ' + startNum + '–' + endNum;
+        const badgeStyle = SEGMENT_BADGE_COLORS[segIdx % SEGMENT_BADGE_COLORS.length];
+
+        const segCard = document.createElement('div');
+        segCard.className = 'rounded-2xl bg-studio-surface/60 border border-studio-border p-4 shadow-sm transition-all';
+
+        const header = document.createElement('div');
+        header.className = 'flex flex-wrap items-center justify-between gap-3 pb-3.5 mb-4 border-b border-studio-border';
+        header.innerHTML =
+          '<div class="flex items-center gap-2.5 flex-1 min-w-[220px]">' +
+            '<span class="px-2.5 py-1 rounded-lg border text-[11px] font-semibold shrink-0 ' + badgeStyle + '">' +
+              (segments.length > 1 ? 'PDF ' + (segIdx + 1) + ' • ' : '') + rangeLabel +
+            '</span>' +
+            '<div class="flex items-center flex-1 max-w-xs bg-studio-bg border border-studio-border focus-within:border-accent rounded-lg overflow-hidden transition-colors">' +
+              '<input id="inlineSegName_' + segIdx + '" type="text" value="' + (state.segmentNames[segIdx] || '').replace(/"/g, '&quot;') + '" oninput="updateSegmentName(' + segIdx + ', this.value)" placeholder="Enter filename..." class="w-full bg-transparent px-2.5 py-1.5 text-xs font-medium text-studio-text outline-none" />' +
+              '<span class="px-2 py-1.5 text-[11px] font-mono text-studio-muted bg-studio-surface border-l border-studio-border select-none">.pdf</span>' +
+            '</div>' +
+          '</div>' +
+          '<button onclick="exportSingleSegment(' + segIdx + ')" class="px-2.5 py-1.5 rounded-lg bg-studio-card hover:bg-studio-hover border border-studio-border text-xs font-medium text-studio-text flex items-center gap-1.5 transition-colors shrink-0">' +
+            '<i data-lucide="download" class="w-3.5 h-3.5 text-accent"></i><span>Save PDF</span>' +
+          '</button>';
+        segCard.appendChild(header);
+
+        const pagesRow = document.createElement('div');
+        pagesRow.className = 'flex flex-wrap items-start gap-y-5';
+
+        segPages.forEach((page, localIdx) => {
+          const index = globalPageIndex;
+          const doc = state.documents.get(page.docId);
+          const card = document.createElement('div');
+          card.draggable = true;
+          card.className = 'group relative w-44 bg-studio-card border border-studio-border hover:border-accent/60 rounded-xl p-2.5 flex flex-col transition-all shadow-sm cursor-grab active:cursor-grabbing';
+
+          card.innerHTML =
+            '<div class="relative w-full aspect-[1/1.28] bg-white rounded-lg overflow-hidden mb-2.5 flex items-center justify-center border border-black/10" onclick="openPageInEditor(\'' + page.uid + '\')">' +
+              '<img src="' + page.thumbnailDataUrl + '" class="max-w-full max-h-full object-contain transition-transform duration-200" style="transform: rotate(' + page.rotation + 'deg);" />' +
+              '<div class="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1.5">' +
+                '<button onclick="event.stopPropagation(); openPageInEditor(\'' + page.uid + '\')" class="p-1.5 rounded-lg bg-accent text-white hover:bg-indigo-500 shadow" title="Preview & Edit"><i data-lucide="edit-3" class="w-3.5 h-3.5"></i></button>' +
+                '<button onclick="event.stopPropagation(); rotatePage(' + index + ')" class="p-1.5 rounded-lg bg-studio-surface text-studio-text hover:bg-studio-hover shadow" title="Rotate 90°"><i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i></button>' +
+                '<button onclick="event.stopPropagation(); deletePage(' + index + ')" class="p-1.5 rounded-lg bg-red-500/90 text-white hover:bg-red-500 shadow" title="Delete Page"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>' +
+              '</div>' +
+              '<div class="absolute top-1.5 left-1.5 flex gap-1">' +
+                (page.formFields.length > 0 ? '<span class="px-1.5 py-0.5 rounded bg-accent text-white text-[9px] font-semibold shadow">Form</span>' : '') +
+                (page.annotations.length > 0 ? '<span class="px-1.5 py-0.5 rounded bg-ok text-white text-[9px] font-semibold shadow">Text</span>' : '') +
+              '</div>' +
+            '</div>' +
+            '<div class="flex items-center justify-between gap-1 text-[11px]">' +
+              '<span class="font-semibold text-studio-text">Page ' + (index + 1) + '</span>' +
+              '<span class="text-studio-muted truncate max-w-[95px]" title="' + (doc ? doc.name : '') + '">' + (doc ? doc.name : '') + '</span>' +
+            '</div>';
+
+          card.addEventListener('dragstart', (e) => { state.draggedPageIndex = index; e.dataTransfer.effectAllowed = 'move'; card.classList.add('opacity-50'); });
+          card.addEventListener('dragend', () => { card.classList.remove('opacity-50'); state.draggedPageIndex = null; document.querySelectorAll('.thumb-drag-over').forEach(el => el.classList.remove('thumb-drag-over')); });
+          card.addEventListener('dragover', (e) => { if (state.draggedPageIndex !== null && state.draggedPageIndex !== index) { e.preventDefault(); card.classList.add('thumb-drag-over'); } });
+          card.addEventListener('dragleave', () => card.classList.remove('thumb-drag-over'));
+          card.addEventListener('drop', (e) => {
+            if (state.draggedPageIndex !== null && state.draggedPageIndex !== index) {
+              e.preventDefault();
+              const moved = state.pages.splice(state.draggedPageIndex, 1)[0];
+              state.pages.splice(index, 0, moved);
+              renderOrganizerGrid(); updateSplitSummary();
+            }
+          });
+          pagesRow.appendChild(card);
+
+          if (localIdx < segPages.length - 1) {
+            const divider = document.createElement('div');
+            divider.className = 'w-10 self-stretch flex flex-col items-center justify-center relative group/split cursor-pointer py-2';
+            divider.title = 'Split into separate PDF after Page ' + (index + 1);
+            divider.onclick = () => toggleSplitPoint(index);
+            divider.innerHTML =
+              '<div class="w-0.5 flex-1 rounded-full transition-all bg-transparent group-hover/split:bg-split/40"></div>' +
+              '<button class="my-1.5 w-7 h-7 rounded-full flex items-center justify-center border transition-all bg-studio-surface text-studio-muted border-studio-border opacity-45 group-hover/split:opacity-100 group-hover/split:border-split group-hover/split:text-split"><i data-lucide="scissors" class="w-3.5 h-3.5"></i></button>' +
+              '<div class="w-0.5 flex-1 rounded-full transition-all bg-transparent group-hover/split:bg-split/40"></div>';
+            pagesRow.appendChild(divider);
+          }
+          globalPageIndex++;
+        });
+
+        segCard.appendChild(pagesRow);
+        grid.appendChild(segCard);
+
+        if (segIdx < segments.length - 1) {
+          const splitPageIndex = globalPageIndex - 1;
+          const sep = document.createElement('div');
+          sep.className = 'flex items-center gap-3 px-2 cursor-pointer group/merge';
+          sep.onclick = () => toggleSplitPoint(splitPageIndex);
+          sep.innerHTML =
+            '<div class="h-0.5 flex-1 rounded-full bg-gradient-to-r from-transparent via-split to-split/60 shadow-[0_0_10px_rgba(245,158,11,0.45)]"></div>' +
+            '<button class="px-3 py-1 rounded-full bg-split text-black text-[11px] font-semibold flex items-center gap-1.5 shadow-lg shadow-amber-500/30 group-hover/merge:scale-105 transition-transform"><i data-lucide="scissors" class="w-3.5 h-3.5"></i><span>Split Point after Page ' + (splitPageIndex + 1) + ' • Click to Remove</span></button>' +
+            '<div class="h-0.5 flex-1 rounded-full bg-gradient-to-l from-transparent via-split to-split/60 shadow-[0_0_10px_rgba(245,158,11,0.45)]"></div>';
+          grid.appendChild(sep);
+        }
+      });
+
+      lucide.createIcons({ nodes: [grid] });
+    }
+
+    function toggleSplitPoint(index) {
+      if (state.splitAfter.has(index)) { state.splitAfter.delete(index); showToast('Removed split marker after Page ' + (index + 1), 'info'); }
+      else { state.splitAfter.add(index); showToast('Split marker added after Page ' + (index + 1), 'warning'); }
+      renderOrganizerGrid(); updateSplitSummary();
+    }
+
+    function clearAllSplits() { state.splitAfter.clear(); renderOrganizerGrid(); updateSplitSummary(); showToast('All split markers cleared', 'info'); }
+
+    function getSegments() {
+      const segments = [];
+      let start = 0;
+      const sorted = Array.from(state.splitAfter).filter(i => i >= 0 && i < state.pages.length - 1).sort((a, b) => a - b);
+      for (const s of sorted) { segments.push(state.pages.slice(start, s + 1)); start = s + 1; }
+      if (start < state.pages.length) segments.push(state.pages.slice(start));
+      return segments;
+    }
+
+    function updateSplitSummary() {
+      const segments = getSegments();
+      syncSegmentNames(segments.length);
+      const summaryEl = document.getElementById('splitSummaryText');
+      const clearBtn = document.getElementById('btnClearSplits');
+      const exportSplitBtn = document.getElementById('btnExportSplit');
+      clearBtn.classList.toggle('hidden', state.splitAfter.size === 0);
+
+      if (segments.length <= 1) {
+        summaryEl.textContent = '1 combined PDF ready (' + state.pages.length + ' page' + (state.pages.length > 1 ? 's' : '') + ') — click scissors between pages to split';
+        exportSplitBtn.innerHTML = '<i data-lucide="scissors" class="w-3.5 h-3.5"></i><span>Export Split PDFs</span>';
+      } else {
+        let pCursor = 1;
+        const partsDesc = segments.map((seg, idx) => {
+          const from = pCursor, to = pCursor + seg.length - 1; pCursor = to + 1;
+          return 'PDF ' + (idx + 1) + ' (' + (from === to ? 'p. ' + from : 'pp. ' + from + '-' + to) + ')';
+        }).join(', ');
+        summaryEl.textContent = segments.length + ' separate PDFs ready: ' + partsDesc;
+        exportSplitBtn.innerHTML = '<i data-lucide="scissors" class="w-3.5 h-3.5"></i><span>Export Split PDFs (' + segments.length + ' files)</span>';
+      }
+      lucide.createIcons({ nodes: [exportSplitBtn] });
+    }
+
+    function rotatePage(index) { state.pages[index].rotation = (state.pages[index].rotation + 90) % 360; renderOrganizerGrid(); }
+    function deletePage(index) {
+      state.pages.splice(index, 1);
+      const newSplits = new Set();
+      state.splitAfter.forEach(s => { if (s < index) newSplits.add(s); else if (s > index) newSplits.add(s - 1); });
+      state.splitAfter = newSplits;
+      updateWorkspaceUI(); showToast('Page removed', 'info');
+    }
+    function openPageInEditor(uid) { state.activePageUid = uid; setView('editor'); }
+
+    function getActivePage() { return state.pages.find(p => p.uid === state.activePageUid) || null; }
+    function navigateEditorPage(delta) {
+      const idx = state.pages.findIndex(p => p.uid === state.activePageUid);
+      if (idx === -1) return;
+      const nextIdx = Math.max(0, Math.min(state.pages.length - 1, idx + delta));
+      if (nextIdx !== idx) { state.activePageUid = state.pages[nextIdx].uid; state.selectedAnnoId = null; updateTextFormatBar(); renderEditorPage(); }
+    }
+    function adjustZoom(delta) { state.zoom = Math.max(0.5, Math.min(2.4, +(state.zoom + delta).toFixed(2))); renderEditorPage(); }
+    function fitZoom() {
+      const page = getActivePage(); if (!page) return;
+      const availW = document.getElementById('editorViewport').clientWidth - 64;
+      const pageW = (page.rotation % 180 === 0) ? page.width : page.height;
+      state.zoom = Math.max(0.5, Math.min(1.8, +(availW / pageW).toFixed(2)));
+      renderEditorPage();
+    }
+
+    function setEditorTool(tool) {
+      state.editorTool = tool;
+      const btnSel = document.getElementById('toolSelect'), btnTxt = document.getElementById('toolText');
+      const annoLayer = document.getElementById('annotationLayer');
+      if (tool === 'select') {
+        btnSel.className = 'px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 bg-studio-card text-studio-text shadow-sm transition-all';
+        btnTxt.className = 'px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 text-studio-muted hover:text-studio-text transition-all';
+        annoLayer.style.cursor = 'default';
+      } else {
+        btnTxt.className = 'px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 bg-accent text-white shadow-sm transition-all';
+        btnSel.className = 'px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 text-studio-muted hover:text-studio-text transition-all';
+        annoLayer.style.cursor = 'crosshair';
+      }
+    }
+
+    async function renderEditorPage() {
+      const page = getActivePage(); if (!page) return;
+      const doc = state.documents.get(page.docId);
+      const pageIndex = state.pages.findIndex(p => p.uid === page.uid);
+      document.getElementById('editorPageIndicator').textContent = 'Page ' + (pageIndex + 1) + ' of ' + state.pages.length;
+      document.getElementById('zoomLabel').textContent = Math.round(state.zoom * 100) + '%';
+
+      const formBadge = document.getElementById('formFieldsBadge');
+      if (page.formFields.length > 0) {
+        formBadge.classList.remove('hidden'); formBadge.classList.add('flex');
+        document.getElementById('formFieldsBadgeText').textContent = page.formFields.length + ' Form Field' + (page.formFields.length > 1 ? 's' : '') + ' Detected';
+      } else { formBadge.classList.add('hidden'); formBadge.classList.remove('flex'); }
+
+      const pdfPage = await doc.pdfJsDoc.getPage(page.sourcePageIndex + 1);
+      const dpr = window.devicePixelRatio || 1;
+      const cssVp = pdfPage.getViewport({ scale: state.zoom, rotation: (pdfPage.rotate + page.rotation) % 360 });
+      const hiVp = pdfPage.getViewport({ scale: state.zoom * dpr, rotation: (pdfPage.rotate + page.rotation) % 360 });
+
+      const canvas = document.getElementById('pdfCanvas'), stage = document.getElementById('pageStage');
+      canvas.width = hiVp.width; canvas.height = hiVp.height;
+      canvas.style.width = cssVp.width + 'px'; canvas.style.height = cssVp.height + 'px';
+      stage.style.width = cssVp.width + 'px'; stage.style.height = cssVp.height + 'px';
+
+      await pdfPage.render({ canvasContext: canvas.getContext('2d'), viewport: hiVp }).promise;
+      renderFormFieldsLayer(page, cssVp);
+      renderAnnotationsLayer(page);
+    }
+
+    function renderFormFieldsLayer(page, viewport) {
+      const layer = document.getElementById('formLayer');
+      layer.innerHTML = '';
+      page.formFields.forEach((field) => {
+        const [x1, y1, x2, y2] = viewport.convertToViewportRectangle(field.rect);
+        const left = Math.min(x1, x2), top = Math.min(y1, y2), width = Math.abs(x2 - x1), height = Math.abs(y2 - y1);
+        if (field.type === 'text') {
+          const el = field.multiLine ? document.createElement('textarea') : document.createElement('input');
+          if (!field.multiLine) el.type = 'text';
+          el.className = 'pdf-form-input pointer-events-auto';
+          el.value = field.value || '';
+          el.style.left = left + 'px'; el.style.top = top + 'px'; el.style.width = width + 'px'; el.style.height = height + 'px';
+          el.style.fontSize = Math.max(10, Math.round(11 * state.zoom)) + 'px';
+          el.addEventListener('input', (e) => { field.value = e.target.value; });
+          el.addEventListener('mousedown', (e) => e.stopPropagation());
+          layer.appendChild(el);
+        } else if (field.type === 'checkbox') {
+          const cb = document.createElement('input'); cb.type = 'checkbox';
+          cb.className = 'pdf-form-checkbox pointer-events-auto'; cb.checked = !!field.value;
+          cb.style.left = left + 'px'; cb.style.top = top + 'px'; cb.style.width = width + 'px'; cb.style.height = height + 'px';
+          cb.addEventListener('change', (e) => { field.value = e.target.checked; });
+          cb.addEventListener('mousedown', (e) => e.stopPropagation());
+          layer.appendChild(cb);
+        }
+      });
+    }
+
+    function setupAnnotationLayerEvents() {
+      const layer = document.getElementById('annotationLayer');
+      layer.addEventListener('mousedown', (e) => {
+        if (e.target !== layer) return;
+        const page = getActivePage(); if (!page) return;
+        if (state.editorTool === 'text') {
+          const rect = layer.getBoundingClientRect();
+          const newAnno = {
+            id: 'anno_' + Math.random().toString(36).slice(2, 9),
+            xPct: Math.max(0, Math.min(0.75, (e.clientX - rect.left) / rect.width)),
+            yPct: Math.max(0, Math.min(0.9, (e.clientY - rect.top) / rect.height)),
+            wPct: 0.28, hPct: 0.06, text: 'Type here...', fontSize: 16, color: '#0F172A', bold: false,
+          };
+          page.annotations.push(newAnno); state.selectedAnnoId = newAnno.id;
+          setEditorTool('select'); renderAnnotationsLayer(page, true); updateTextFormatBar();
+        } else { state.selectedAnnoId = null; renderAnnotationsLayer(page); updateTextFormatBar(); }
+      });
+    }
+
+    function renderAnnotationsLayer(page, focusSelected = false) {
+      const layer = document.getElementById('annotationLayer');
+      layer.innerHTML = '';
+      page.annotations.forEach((anno) => {
+        const isSelected = anno.id === state.selectedAnnoId;
+        const box = document.createElement('div');
+        box.className = 'anno-box ' + (isSelected ? 'selected' : '');
+        box.style.left = (anno.xPct * 100) + '%'; box.style.top = (anno.yPct * 100) + '%';
+        box.style.width = (anno.wPct * 100) + '%'; box.style.height = (anno.hPct * 100) + '%';
+
+        const textarea = document.createElement('textarea');
+        textarea.className = 'anno-textarea'; textarea.value = anno.text;
+        textarea.style.fontSize = (anno.fontSize * state.zoom) + 'px';
+        textarea.style.color = anno.color; textarea.style.fontWeight = anno.bold ? '700' : '400';
+        textarea.addEventListener('input', (e) => { anno.text = e.target.value; });
+        textarea.addEventListener('focus', () => {
+          if (state.selectedAnnoId !== anno.id) { state.selectedAnnoId = anno.id; renderAnnotationsLayer(page); updateTextFormatBar(); }
+        });
+
+        box.addEventListener('mousedown', (e) => {
+          if (e.target.classList.contains('anno-resize-handle')) return;
+          e.stopPropagation();
+          if (state.selectedAnnoId !== anno.id) {
+            state.selectedAnnoId = anno.id; updateTextFormatBar();
+            document.querySelectorAll('.anno-box').forEach(b => b.classList.remove('selected'));
+            box.classList.add('selected');
+          }
+          const layerRect = layer.getBoundingClientRect();
+          const startX = e.clientX, startY = e.clientY, origX = anno.xPct, origY = anno.yPct;
+          const onMove = (mv) => {
+            anno.xPct = Math.max(0, Math.min(1 - anno.wPct, origX + (mv.clientX - startX) / layerRect.width));
+            anno.yPct = Math.max(0, Math.min(1 - anno.hPct, origY + (mv.clientY - startY) / layerRect.height));
+            box.style.left = (anno.xPct * 100) + '%'; box.style.top = (anno.yPct * 100) + '%';
+          };
+          const onUp = () => { window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
+          window.addEventListener('mousemove', onMove); window.addEventListener('mouseup', onUp);
+        });
+        box.appendChild(textarea);
+
+        if (isSelected) {
+          const handle = document.createElement('div');
+          handle.className = 'anno-resize-handle';
+          handle.addEventListener('mousedown', (e) => {
+            e.stopPropagation();
+            const layerRect = layer.getBoundingClientRect();
+            const startX = e.clientX, startY = e.clientY, origW = anno.wPct, origH = anno.hPct;
+            const onResize = (mv) => {
+              anno.wPct = Math.max(0.08, Math.min(1 - anno.xPct, origW + (mv.clientX - startX) / layerRect.width));
+              anno.hPct = Math.max(0.03, Math.min(1 - anno.yPct, origH + (mv.clientY - startY) / layerRect.height));
+              box.style.width = (anno.wPct * 100) + '%'; box.style.height = (anno.hPct * 100) + '%';
+            };
+            const onUp = () => { window.removeEventListener('mousemove', onResize); window.removeEventListener('mouseup', onUp); };
+            window.addEventListener('mousemove', onResize); window.addEventListener('mouseup', onUp);
+          });
+          box.appendChild(handle);
+        }
+        layer.appendChild(box);
+        if (isSelected && focusSelected) setTimeout(() => { textarea.focus(); textarea.select(); }, 10);
+      });
+    }
+
+    function getSelectedAnnotation() {
+      const page = getActivePage();
+      return (page && state.selectedAnnoId) ? (page.annotations.find(a => a.id === state.selectedAnnoId) || null) : null;
+    }
+    function updateTextFormatBar() {
+      const bar = document.getElementById('textFormatBar'), anno = getSelectedAnnotation();
+      if (!anno) { bar.classList.add('hidden'); bar.classList.remove('flex'); return; }
+      bar.classList.remove('hidden'); bar.classList.add('flex');
+      document.getElementById('annoFontSize').value = String(anno.fontSize);
+      const b = document.getElementById('annoBoldBtn');
+      b.classList.toggle('bg-accent', anno.bold); b.classList.toggle('text-white', anno.bold);
+    }
+    function updateSelectedAnnoStyle() { const a = getSelectedAnnotation(); if (!a) return; a.fontSize = parseInt(document.getElementById('annoFontSize').value, 10) || 16; renderAnnotationsLayer(getActivePage()); }
+    function toggleSelectedAnnoBold() { const a = getSelectedAnnotation(); if (!a) return; a.bold = !a.bold; updateTextFormatBar(); renderAnnotationsLayer(getActivePage()); }
+    function setSelectedAnnoColor(hex) { const a = getSelectedAnnotation(); if (!a) return; a.color = hex; renderAnnotationsLayer(getActivePage()); }
+    function deleteSelectedAnnotation() {
+      const page = getActivePage(); if (!page || !state.selectedAnnoId) return;
+      page.annotations = page.annotations.filter(a => a.id !== state.selectedAnnoId);
+      state.selectedAnnoId = null; updateTextFormatBar(); renderAnnotationsLayer(page);
+    }
+
+    function setupKeyboardShortcuts() {
+      window.addEventListener('keydown', (e) => {
+        const tag = document.activeElement && document.activeElement.tagName;
+        const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+        if (e.key === 'Escape') {
+          state.selectedAnnoId = null; setEditorTool('select'); updateTextFormatBar();
+          if (state.activeView === 'editor') renderAnnotationsLayer(getActivePage());
+        } else if (e.key === 'Delete' && !isTyping && state.selectedAnnoId) {
+          deleteSelectedAnnotation();
+        } else if (state.activeView === 'editor' && !isTyping) {
+          if (e.key === 'ArrowLeft') navigateEditorPage(-1);
+          if (e.key === 'ArrowRight') navigateEditorPage(1);
+        }
+      });
+    }
+
+    function hexToPdfRgb(hex) {
+      const c = hex.replace('#', '');
+      return PDFLib.rgb(parseInt(c.slice(0, 2), 16) / 255, parseInt(c.slice(2, 4), 16) / 255, parseInt(c.slice(4, 6), 16) / 255);
+    }
+
+    async function buildSegmentPdfBytes(segmentPages) {
+      const outDoc = await PDFLib.PDFDocument.create();
+      const fontRegular = await outDoc.embedFont(PDFLib.StandardFonts.Helvetica);
+      const fontBold = await outDoc.embedFont(PDFLib.StandardFonts.HelveticaBold);
+      const preparedSrcDocs = new Map();
+
+      for (const pageObj of segmentPages) {
+        let srcDoc = preparedSrcDocs.get(pageObj.docId);
+        if (!srcDoc) {
+          srcDoc = await PDFLib.PDFDocument.load(state.documents.get(pageObj.docId).pdfBytes);
+          try {
+            const form = srcDoc.getForm();
+            for (const dp of state.pages.filter(p => p.docId === pageObj.docId)) {
+              for (const f of dp.formFields) {
+                try {
+                  if (f.type === 'text') form.getTextField(f.name).setText(String(f.value || ''));
+                  else if (f.type === 'checkbox') { const cb = form.getCheckBox(f.name); if (f.value) cb.check(); else cb.uncheck(); }
+                } catch (_) {}
+              }
+            }
+            form.updateFieldAppearances();
+          } catch (_) {}
+          preparedSrcDocs.set(pageObj.docId, srcDoc);
+        }
+
+        const [copiedPage] = await outDoc.copyPages(srcDoc, [pageObj.sourcePageIndex]);
+        outDoc.addPage(copiedPage);
+        const curRot = copiedPage.getRotation().angle || 0;
+        if (pageObj.rotation !== 0) copiedPage.setRotation(PDFLib.degrees((curRot + pageObj.rotation) % 360));
+
+        const { width: pW, height: pH } = copiedPage.getSize();
+        for (const anno of pageObj.annotations) {
+          if (!anno.text || !anno.text.trim()) continue;
+          const font = anno.bold ? fontBold : fontRegular;
+          const color = hexToPdfRgb(anno.color || '#0F172A');
+          const x = anno.xPct * pW, maxBoxW = anno.wPct * pW;
+          let y = pH - (anno.yPct * pH) - anno.fontSize;
+          for (const rawLine of anno.text.split(/\r?\n/)) {
+            let current = '';
+            for (const w of rawLine.split(/\s+/)) {
+              const test = current ? current + ' ' + w : w;
+              if (font.widthOfTextAtSize(test, anno.fontSize) > maxBoxW && current) {
+                copiedPage.drawText(current, { x, y, size: anno.fontSize, font, color });
+                y -= anno.fontSize * 1.25; current = w;
+              } else { current = test; }
+            }
+            if (current) { copiedPage.drawText(current, { x, y, size: anno.fontSize, font, color }); y -= anno.fontSize * 1.25; }
+          }
+        }
+      }
+      return await outDoc.save();
+    }
+
+    async function saveBytesToDestination(bytes, filename) {
+      if (isTauri) {
+        const savedPath = await tauriInvoke('save_pdf_to_folder', {
+          filename,
+          pdfBase64: bytesToBase64(bytes),
+        });
+        return savedPath;
+      }
+      const blob = new Blob([bytes], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = filename;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return null;
+    }
+
+    async function exportCombinedPdf() {
+      if (state.pages.length === 0) return;
+      showToast('Building combined PDF...', 'info');
+      try {
+        const bytes = await buildSegmentPdfBytes(state.pages);
+        const filename = sanitizeFilename(state.segmentNames[0] || 'Combined_Document', 'Combined_Document');
+        const savedPath = await saveBytesToDestination(bytes, filename);
+        showToast(savedPath ? 'Saved to ' + savedPath : 'Downloaded "' + filename + '"', 'success');
+      } catch (err) { console.error(err); showToast('Failed to export combined PDF', 'error'); }
+    }
+
+    async function exportSingleSegment(segIndex) {
+      const segments = getSegments(); if (!segments[segIndex]) return;
+      const filename = sanitizeFilename(state.segmentNames[segIndex], 'Document_' + (segIndex + 1));
+      const statusEl = document.getElementById('splitRowStatus_' + segIndex);
+      if (statusEl) statusEl.innerHTML = '<span class="text-[11px] text-accent font-medium">Saving...</span>';
+      try {
+        const bytes = await buildSegmentPdfBytes(segments[segIndex]);
+        const savedPath = await saveBytesToDestination(bytes, filename);
+        if (statusEl) {
+          statusEl.innerHTML = '<span class="inline-flex items-center gap-1 text-[11px] text-ok font-medium"><i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>Saved</span>';
+          lucide.createIcons({ nodes: [statusEl] });
+        }
+        showToast(savedPath ? 'Saved "' + filename + '"' : 'Downloaded "' + filename + '"', 'success');
+      } catch (err) {
+        console.error(err);
+        if (statusEl) statusEl.innerHTML = '<span class="text-[11px] text-red-400 font-medium">Error</span>';
+        showToast('Failed to export "' + filename + '"', 'error');
+      }
+    }
+
+    function exportSplitPdfs() {
+      if (state.pages.length === 0) return;
+      if (getSegments().length <= 1) { showToast('Add at least one split marker (scissors icon) between pages first', 'warning'); return; }
+      openSplitExportModal();
+    }
+
+    function openSplitExportModal() {
+      const segments = getSegments(); syncSegmentNames(segments.length);
+      const list = document.getElementById('splitModalList'); list.innerHTML = '';
+      document.getElementById('splitModalSubtitle').textContent = segments.length + ' separate PDF files ready. Type each filename below (no ZIP).';
+      document.getElementById('splitModalDestHint').textContent = 'Saving to: ' + state.saveFolderName;
+
+      let pCursor = 1;
+      segments.forEach((seg, idx) => {
+        const from = pCursor, to = pCursor + seg.length - 1; pCursor = to + 1;
+        const rangeText = from === to ? 'Page ' + from : 'Pages ' + from + '–' + to;
+        const badgeStyle = SEGMENT_BADGE_COLORS[idx % SEGMENT_BADGE_COLORS.length];
+        const row = document.createElement('div');
+        row.className = 'flex flex-wrap sm:flex-nowrap items-center gap-2.5 p-3 rounded-xl bg-studio-bg border border-studio-border';
+        row.innerHTML =
+          '<span class="px-2 py-1 rounded-md border text-[11px] font-semibold shrink-0 ' + badgeStyle + '">PDF ' + (idx + 1) + ' • ' + rangeText + '</span>' +
+          '<div class="flex items-center flex-1 min-w-[160px] bg-studio-surface border border-studio-border focus-within:border-accent rounded-lg overflow-hidden">' +
+            '<input id="modalSegName_' + idx + '" type="text" value="' + (state.segmentNames[idx] || '').replace(/"/g, '&quot;') + '" oninput="updateSegmentName(' + idx + ', this.value)" placeholder="Document_' + (idx + 1) + '" class="w-full bg-transparent px-2.5 py-1.5 text-xs font-medium text-studio-text outline-none" />' +
+            '<span class="px-2 py-1.5 text-[11px] font-mono text-studio-muted bg-studio-bg border-l border-studio-border select-none">.pdf</span>' +
+          '</div>' +
+          '<div id="splitRowStatus_' + idx + '" class="w-16 text-right shrink-0"></div>' +
+          '<button onclick="exportSingleSegment(' + idx + ')" class="px-2.5 py-1.5 rounded-lg bg-studio-card hover:bg-studio-hover border border-studio-border text-xs font-medium text-studio-text flex items-center gap-1 transition-colors shrink-0"><i data-lucide="download" class="w-3.5 h-3.5 text-accent"></i><span>Save</span></button>';
+        list.appendChild(row);
+      });
+      const modal = document.getElementById('splitExportModal');
+      modal.classList.remove('hidden'); modal.classList.add('flex');
+      lucide.createIcons({ nodes: [modal] });
+    }
+
+    function closeSplitExportModal() {
+      const modal = document.getElementById('splitExportModal');
+      modal.classList.add('hidden'); modal.classList.remove('flex');
+    }
+
+    async function runExportAllSplitPdfs() {
+      const segments = getSegments(); if (segments.length === 0) return;
+      const btn = document.getElementById('btnExportAllSeparate');
+      btn.disabled = true; btn.classList.add('opacity-60', 'cursor-wait');
+      try {
+        for (let i = 0; i < segments.length; i++) {
+          await exportSingleSegment(i);
+          if (!isTauri && i < segments.length - 1) await new Promise(res => setTimeout(res, 250));
+        }
+        showToast('All ' + segments.length + ' PDFs saved to ' + state.saveFolderName, 'success');
+      } finally { btn.disabled = false; btn.classList.remove('opacity-60', 'cursor-wait'); }
+    }
+  </script>
+</body>
+</html>

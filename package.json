@@ -1,0 +1,15 @@
+{
+  "name": "swiftpdf-desktop",
+  "version": "2.0.0",
+  "description": "SwiftPDF — Fast cross-platform desktop PDF studio built with Tauri v2",
+  "private": true,
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "icons": "tauri icon src-tauri/icons/app-icon.png"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.2.0"
+  }
+}
