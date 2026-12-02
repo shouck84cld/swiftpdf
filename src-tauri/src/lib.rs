@@ -107,8 +107,8 @@ fn save_pdf_to_folder(
 fn find_libreoffice() -> Option<PathBuf> {
     #[cfg(target_os = "windows")]
     let candidates = [
-        r"C:Program FilesLibreOfficeprogramsoffice.exe",
-        r"C:Program Files (x86)LibreOfficeprogramsoffice.exe",
+        r"C:\Program Files\LibreOffice\program\soffice.exe",
+        r"C:\Program Files (x86)\LibreOffice\program\soffice.exe",
     ];
     #[cfg(target_os = "macos")]
     let candidates = [
@@ -142,9 +142,9 @@ fn has_microsoft_word() -> bool {
     #[cfg(target_os = "windows")]
     {
         let candidates = [
-            r"C:Program FilesMicrosoft OfficeootOffice16WINWORD.EXE",
-            r"C:Program Files (x86)Microsoft OfficeootOffice16WINWORD.EXE",
-            r"C:Program FilesMicrosoft OfficeOffice16WINWORD.EXE",
+            r"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE",
+            r"C:\Program Files (x86)\Microsoft Office\root\Office16\WINWORD.EXE",
+            r"C:\Program Files\Microsoft Office\Office16\WINWORD.EXE",
         ];
         return candidates.iter().any(|p| Path::new(p).exists());
     }
@@ -238,10 +238,18 @@ async fn convert_docx_hybrid(file_name: String, docx_base64: String) -> DocxConv
     // Strategy 2: Microsoft Word Automation (Windows PowerShell COM / macOS AppleScript)
     #[cfg(target_os = "windows")]
     if has_microsoft_word() {
-        let in_str = input_path.to_string_lossy().replace(''', "''");
-        let out_str = output_path.to_string_lossy().replace(''', "''");
+        let in_str = input_path.to_string_lossy().replace('\'', "''");
+        let out_str = output_path.to_string_lossy().replace('\'', "''");
         let ps_script = format!(
-            "$word = New-Object -ComObject Word.Application;              $word.Visible = $false;              try {{                $doc = $word.Documents.Open('{in_str}', $false, $true);                $doc.ExportAsFixedFormat('{out_str}', 17);                $doc.Close($false);              }} finally {{                $word.Quit();              }}"
+            "$word = New-Object -ComObject Word.Application; \
+             $word.Visible = $false; \
+             try {{ \
+               $doc = $word.Documents.Open('{in_str}', $false, $true); \
+               $doc.ExportAsFixedFormat('{out_str}', 17); \
+               $doc.Close($false); \
+             }} finally {{ \
+               $word.Quit(); \
+             }}"
         );
         let status = Command::new("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command", &ps_script])
@@ -263,14 +271,14 @@ async fn convert_docx_hybrid(file_name: String, docx_base64: String) -> DocxConv
 
     #[cfg(target_os = "macos")]
     if has_microsoft_word() {
-        let in_str = input_path.to_string_lossy().replace('"', "\"");
-        let out_str = output_path.to_string_lossy().replace('"', "\"");
+        let in_str = input_path.to_string_lossy().replace('"', "\\\"");
+        let out_str = output_path.to_string_lossy().replace('"', "\\\"");
         let apple_script = format!(
-            "tell application "Microsoft Word"
-               open POSIX file "{in_str}"
-               set theDoc to active document
-               save as theDoc file name "{out_str}" file format format PDF
-               close theDoc saving no
+            "tell application \"Microsoft Word\"\n\
+               open POSIX file \"{in_str}\"\n\
+               set theDoc to active document\n\
+               save as theDoc file name \"{out_str}\" file format format PDF\n\
+               close theDoc saving no\n\
              end tell"
         );
         let status = Command::new("osascript")
