@@ -18,6 +18,45 @@ struct DocxConvertResult {
     error: Option<String>,
 }
 
+#[derive(Serialize)]
+struct PickedFile {
+    name: String,
+    data_base64: String,
+}
+
+/// Open a native multi-file picker for PDFs, images, and Word documents
+#[tauri::command]
+async fn pick_input_files(app: AppHandle) -> Result<Vec<PickedFile>, String> {
+    let picked = app
+        .dialog()
+        .file()
+        .add_filter(
+            "PDF, Images & Word",
+            &["pdf", "png", "jpg", "jpeg", "webp", "docx"],
+        )
+        .blocking_pick_files();
+
+    let mut out = Vec::new();
+    if let Some(files) = picked {
+        for fp in files {
+            if let Ok(path_buf) = fp.into_path() {
+                if let Ok(bytes) = fs::read(&path_buf) {
+                    let name = path_buf
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("document.pdf")
+                        .to_string();
+                    out.push(PickedFile {
+                        name,
+                        data_base64: BASE64.encode(bytes),
+                    });
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Resolve the default fallback output folder (Downloads/SwiftPDF)
 fn default_save_folder(app: &AppHandle) -> PathBuf {
     if let Ok(dl) = app.path().download_dir() {
@@ -314,6 +353,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_store::Builder::default().build())
         .invoke_handler(tauri::generate_handler![
+            pick_input_files,
             get_save_folder,
             pick_save_folder,
             save_pdf_to_folder,

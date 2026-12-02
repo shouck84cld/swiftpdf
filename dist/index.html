@@ -35,10 +35,10 @@
     };
   </script>
 
-  <script src="https://unpkg.com/lucide@latest"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+  <script src="./vendor/lucide.min.js"></script>
+  <script src="./vendor/pdf.min.js"></script>
+  <script src="./vendor/pdf-lib.min.js"></script>
+  <script src="./vendor/mammoth.browser.min.js"></script>
 
   <style>
     :root {
@@ -379,11 +379,17 @@
   <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
   <script>
-    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    if (window.pdfjsLib) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.js';
+    }
 
     // Detect Tauri v2 Desktop Runtime
     const isTauri = Boolean(window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke);
     const tauriInvoke = isTauri ? window.__TAURI__.core.invoke : null;
+
+    window.addEventListener('error', (ev) => {
+      try { showToast('Error: ' + (ev.message || 'Unknown error'), 'error'); } catch (_) {}
+    });
 
     const state = {
       documents: new Map(),
@@ -416,7 +422,7 @@
     }
 
     window.addEventListener('DOMContentLoaded', async () => {
-      lucide.createIcons();
+      if (window.lucide) lucide.createIcons();
       setupGlobalDragAndDrop();
       setupKeyboardShortcuts();
       setupAnnotationLayerEvents();
@@ -477,24 +483,24 @@
 
     async function openSaveFolderPicker() {
       if (isTauri) {
+    async function triggerFileInput() {
+      if (isTauri) {
         try {
-          const picked = await tauriInvoke('pick_save_folder');
-          if (picked) {
-            state.saveFolderName = picked;
-            document.getElementById('saveFolderLabel').textContent = picked;
-            document.getElementById('saveFolderLabel').title = picked;
-            showToast('Output folder saved: ' + picked, 'success');
+          const picked = await tauriInvoke('pick_input_files');
+          if (picked && picked.length > 0) {
+            const syntheticFiles = picked.map((f) => {
+              const bytes = base64ToBytes(f.data_base64);
+              return new File([bytes], f.name);
+            });
+            await handleFiles(syntheticFiles);
           }
+          return;
         } catch (err) {
-          console.error(err);
-          showToast('Could not open folder picker', 'error');
+          console.warn('Native file picker fallback:', err);
         }
-        return;
       }
-      showToast('Native persistent folder picker is active in the compiled Tauri desktop app', 'info');
+      document.getElementById('fileInput').click();
     }
-
-    function triggerFileInput() { document.getElementById('fileInput').click(); }
 
     document.getElementById('fileInput').addEventListener('change', async (e) => {
       if (e.target.files && e.target.files.length > 0) {
