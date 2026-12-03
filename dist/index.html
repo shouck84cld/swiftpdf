@@ -380,7 +380,11 @@
 
   <script>
     if (window.pdfjsLib) {
-      pdfjsLib.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.js';
+      try {
+        pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.js', window.location.href).toString();
+      } catch (_) {
+        pdfjsLib.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.js';
+      }
     }
 
     // Detect Tauri v2 Desktop Runtime
@@ -483,6 +487,25 @@
 
     async function openSaveFolderPicker() {
       if (isTauri) {
+        try {
+          const picked = await tauriInvoke('pick_save_folder');
+          if (picked) {
+            state.saveFolderName = picked;
+            localStorage.setItem('swiftpdf_save_folder', picked);
+            const lbl = document.getElementById('saveFolderLabel');
+            lbl.textContent = picked;
+            lbl.title = picked;
+            showToast('Save folder set to: ' + picked, 'success');
+          }
+        } catch (err) {
+          console.error(err);
+          showToast('Could not select folder: ' + err, 'error');
+        }
+        return;
+      }
+      showToast('Persistent native folder picker is active in the desktop app', 'info');
+    }
+
     async function triggerFileInput() {
       if (isTauri) {
         try {

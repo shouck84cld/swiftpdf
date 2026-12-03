@@ -1,6 +1,6 @@
 [package]
 name = "swiftpdf"
-version = "2.0.1"
+version = "2.0.2"
 description = "SwiftPDF — Fast Desktop PDF Studio"
 authors = ["SwiftPDF"]
 edition = "2021"
