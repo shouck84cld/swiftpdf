@@ -50,8 +50,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: 'v2.0.8'
-          releaseName: 'SwiftPDF v2.0.8'
+          tagName: 'v2.0.9'
+          releaseName: 'SwiftPDF v2.0.9'
           releaseBody: 'Download the Windows (.exe / .msi) or Universal macOS (.dmg) installer below.'
           releaseDraft: true
           prerelease: false

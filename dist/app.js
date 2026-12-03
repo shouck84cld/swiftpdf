@@ -1,8 +1,8 @@
     // =========================================================================
     // GLOBAL ERROR REPORTING & TAURI BRIDGE
     // =========================================================================
-    const isTauri = Boolean(window.__TAURI__ && window.__TAURI__.core && typeof window.__TAURI__.core.invoke === 'function');
-    const tauriInvoke = isTauri ? window.__TAURI__.core.invoke : null;
+    const RUNNING_IN_TAURI = Boolean(window.__TAURI__ && window.__TAURI__.core && typeof window.__TAURI__.core.invoke === 'function');
+    const tauriInvoke = RUNNING_IN_TAURI ? window.__TAURI__.core.invoke : null;
 
     window.addEventListener('error', function(e) {
       try { showToast('App error: ' + (e.message || 'Unknown error'), 'error'); } catch (_) {}
@@ -92,7 +92,7 @@
       setupKeyboardShortcuts();
       setupAnnotationLayerEvents();
 
-      if (isTauri) {
+      if (RUNNING_IN_TAURI) {
         document.getElementById('runtimeSubtitle').textContent = 'Native Tauri v2 Desktop';
         try {
           var savedFolder = await tauriInvoke('get_save_folder');
@@ -150,7 +150,7 @@
     // PERSISTENT SAVE FOLDER & FILE SAVING
     // =========================================================================
     async function openSaveFolderPicker() {
-      if (isTauri) {
+      if (RUNNING_IN_TAURI) {
         try {
           var chosen = await tauriInvoke('pick_save_folder');
           if (chosen) {
@@ -172,7 +172,7 @@
 
     async function saveBytesToDisk(bytes, filename, silent) {
       var safeName = sanitizeFilename(filename) + '.pdf';
-      if (isTauri) {
+      if (RUNNING_IN_TAURI) {
         if (!state.saveFolderPath) {
           var chosen = await tauriInvoke('pick_save_folder');
           if (!chosen) {
@@ -334,7 +334,7 @@
       var arrayBuffer = await file.arrayBuffer();
 
       // Hybrid Strategy: Try native LibreOffice / Microsoft Word via Rust first
-      if (isTauri) {
+      if (RUNNING_IN_TAURI) {
         try {
           showToast('Converting "' + file.name + '" via desktop DOCX engine...', 'info');
           var res = await tauriInvoke('convert_docx_to_pdf', {
