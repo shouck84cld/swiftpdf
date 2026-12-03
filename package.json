@@ -1,6 +1,6 @@
 {
   "name": "swiftpdf-desktop",
-  "version": "2.0.6",
+  "version": "2.0.8",
   "description": "SwiftPDF — Fast cross-platform desktop PDF studio built with Tauri v2",
   "private": true,
   "scripts": {
