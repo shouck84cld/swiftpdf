@@ -1,23 +1,24 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "SwiftPDF",
-  "version": "2.0.3",
+  "version": "2.0.6",
   "identifier": "com.swiftpdf.studio",
   "build": {
-    "beforeDevCommand": "node scripts/copy-vendor.mjs",
-    "beforeBuildCommand": "node scripts/copy-vendor.mjs",
+    "beforeDevCommand": "npm run vendor",
+    "beforeBuildCommand": "npm run vendor",
     "frontendDist": "../dist"
   },
   "app": {
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "SwiftPDF — Fast Desktop PDF Studio",
-        "width": 1380,
-        "height": 880,
+        "title": "SwiftPDF — Fast PDF Studio",
+        "width": 1320,
+        "height": 860,
         "minWidth": 960,
         "minHeight": 640,
         "resizable": true,
+        "fullscreen": false,
         "dragDropEnabled": false
       }
     ],

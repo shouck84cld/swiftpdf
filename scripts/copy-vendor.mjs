@@ -20,3 +20,14 @@ for (const [src, dest] of files) {
   fs.copyFileSync(srcPath, path.join(vendorDir, dest));
   console.log('Bundled vendor/' + dest);
 }
+
+// Bundle Tailwind Play runtime locally so the desktop app works 100% offline
+const twDest = path.join(vendorDir, 'tailwind.min.js');
+if (!fs.existsSync(twDest)) {
+  const res = await fetch('https://cdn.tailwindcss.com');
+  if (!res.ok) {
+    throw new Error('Failed to fetch Tailwind runtime: ' + res.status);
+  }
+  fs.writeFileSync(twDest, await res.text(), 'utf8');
+  console.log('Bundled vendor/tailwind.min.js');
+}

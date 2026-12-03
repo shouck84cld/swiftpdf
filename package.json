@@ -1,22 +1,20 @@
 {
   "name": "swiftpdf-desktop",
-  "version": "2.0.3",
+  "version": "2.0.6",
   "description": "SwiftPDF — Fast cross-platform desktop PDF studio built with Tauri v2",
   "private": true,
   "scripts": {
-    "tauri": "tauri",
     "vendor": "node scripts/copy-vendor.mjs",
-    "dev": "tauri dev",
-    "build": "tauri build",
-    "icons": "tauri icon src-tauri/icons/app-icon.png"
-  },
-  "dependencies": {
-    "pdfjs-dist": "3.11.174",
-    "pdf-lib": "1.17.1",
-    "mammoth": "1.6.0",
-    "lucide": "0.460.0"
+    "icons": "tauri icon src-tauri/icons/app-icon.png",
+    "tauri": "tauri",
+    "dev": "npm run vendor && tauri dev",
+    "build": "npm run vendor && tauri build"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.2.0"
+    "@tauri-apps/cli": "^2.2.0",
+    "lucide": "0.460.0",
+    "mammoth": "1.8.0",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "3.11.174"
   }
 }
