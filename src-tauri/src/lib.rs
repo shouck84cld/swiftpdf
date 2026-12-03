@@ -27,14 +27,20 @@ struct PickedFile {
 /// Open a native multi-file picker for PDFs, images, and Word documents
 #[tauri::command]
 async fn pick_input_files(app: AppHandle) -> Result<Vec<PickedFile>, String> {
-    let picked = app
-        .dialog()
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.dialog()
         .file()
         .add_filter(
             "PDF, Images & Word",
             &["pdf", "png", "jpg", "jpeg", "webp", "docx"],
         )
-        .blocking_pick_files();
+        .pick_files(move |files| {
+            let _ = tx.send(files);
+        });
+
+    let picked = tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
+        .await
+        .map_err(|e| format!("Dialog task failed: {}", e))?;
 
     let mut out = Vec::new();
     if let Some(files) = picked {
@@ -86,7 +92,15 @@ fn get_save_folder(app: AppHandle) -> Result<String, String> {
 /// Open a native OS folder picker and persist the chosen directory across restarts
 #[tauri::command]
 async fn pick_save_folder(app: AppHandle) -> Result<Option<String>, String> {
-    let picked = app.dialog().file().blocking_pick_folder();
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.dialog().file().pick_folder(move |folder| {
+        let _ = tx.send(folder);
+    });
+
+    let picked = tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
+        .await
+        .map_err(|e| format!("Folder dialog task failed: {}", e))?;
+
     if let Some(folder) = picked {
         let path_buf = folder
             .into_path()

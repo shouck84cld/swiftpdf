@@ -146,7 +146,7 @@
         <div class="leading-tight">
           <div class="font-semibold text-sm tracking-tight flex items-center gap-1.5">
             SwiftPDF
-            <span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-accent/15 text-accent">v2.0</span>
+            <span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-accent/15 text-accent">v2.0.3</span>
           </div>
           <div id="runtimeSubtitle" class="text-[10px] text-studio-muted hidden sm:block">Desktop PDF Studio</div>
         </div>
@@ -179,7 +179,7 @@
       </button>
 
       <button id="btnThemeToggle" onclick="toggleTheme()" title="Toggle Light/Dark Mode" class="p-2 rounded-lg bg-studio-bg hover:bg-studio-hover border border-studio-border text-studio-muted hover:text-studio-text transition-colors">
-        <i id="themeIcon" data-lucide="sun" class="w-4 h-4"></i>
+        <span id="themeIconWrap"><i data-lucide="sun" class="w-4 h-4"></i></span>
       </button>
 
       <button onclick="triggerFileInput()" class="px-3 py-1.5 rounded-lg bg-accent hover:bg-indigo-500 text-white text-xs font-medium flex items-center gap-1.5 shadow-sm shadow-indigo-500/25 transition-all">
@@ -387,12 +387,22 @@
       }
     }
 
+    function refreshIcons(opts) {
+      try { if (window.lucide) lucide.createIcons(opts); } catch (_) {}
+    }
+
     // Detect Tauri v2 Desktop Runtime
     const isTauri = Boolean(window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke);
     const tauriInvoke = isTauri ? window.__TAURI__.core.invoke : null;
 
     window.addEventListener('error', (ev) => {
       try { showToast('Error: ' + (ev.message || 'Unknown error'), 'error'); } catch (_) {}
+    });
+    window.addEventListener('unhandledrejection', (ev) => {
+      try {
+        const msg = ev.reason && (ev.reason.message || String(ev.reason));
+        showToast('Error: ' + (msg || 'Action failed'), 'error');
+      } catch (_) {}
     });
 
     const state = {
@@ -426,7 +436,7 @@
     }
 
     window.addEventListener('DOMContentLoaded', async () => {
-      if (window.lucide) lucide.createIcons();
+      refreshIcons();
       setupGlobalDragAndDrop();
       setupKeyboardShortcuts();
       setupAnnotationLayerEvents();
@@ -454,8 +464,11 @@
 
     function toggleTheme() {
       const isDark = document.documentElement.classList.toggle('dark');
-      document.getElementById('themeIcon').setAttribute('data-lucide', isDark ? 'sun' : 'moon');
-      lucide.createIcons();
+      const wrap = document.getElementById('themeIconWrap');
+      if (wrap) {
+        wrap.innerHTML = '<i data-lucide="' + (isDark ? 'sun' : 'moon') + '" class="w-4 h-4"></i>';
+        refreshIcons({ nodes: [wrap] });
+      }
     }
 
     function showToast(message, type = 'info') {
@@ -476,7 +489,7 @@
       toast.className = 'toast-enter pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-xl border shadow-xl text-xs font-medium ' + (colors[type] || colors.info);
       toast.innerHTML = (icons[type] || icons.info) + '<span>' + message + '</span>';
       container.appendChild(toast);
-      lucide.createIcons({ nodes: [toast] });
+      refreshIcons({ nodes: [toast] });
       setTimeout(() => {
         toast.style.opacity = '0';
         toast.style.transform = 'translateY(8px)';
@@ -520,9 +533,9 @@
           return;
         } catch (err) {
           console.warn('Native file picker fallback:', err);
-        }
-      }
-      document.getElementById('fileInput').click();
+    function triggerFileInput() {
+      const input = document.getElementById('fileInput');
+      if (input) input.click();
     }
 
     document.getElementById('fileInput').addEventListener('change', async (e) => {
@@ -535,20 +548,21 @@
     function setupGlobalDragAndDrop() {
       const overlay = document.getElementById('globalDropOverlay');
       let dragCounter = 0;
+      const hasFiles = (dt) => dt && dt.types && Array.from(dt.types).includes('Files');
       window.addEventListener('dragenter', (e) => {
-        if (e.dataTransfer && e.dataTransfer.types.includes('Files')) {
+        if (hasFiles(e.dataTransfer)) {
           e.preventDefault(); dragCounter++;
           overlay.classList.remove('hidden'); overlay.classList.add('flex');
         }
       });
       window.addEventListener('dragleave', (e) => {
-        if (e.dataTransfer && e.dataTransfer.types.includes('Files')) {
+        if (hasFiles(e.dataTransfer)) {
           dragCounter--;
           if (dragCounter <= 0) { dragCounter = 0; overlay.classList.add('hidden'); overlay.classList.remove('flex'); }
         }
       });
       window.addEventListener('dragover', (e) => {
-        if (e.dataTransfer && e.dataTransfer.types.includes('Files')) e.preventDefault();
+        if (hasFiles(e.dataTransfer)) e.preventDefault();
       });
       window.addEventListener('drop', async (e) => {
         if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
@@ -656,19 +670,19 @@
             page.drawText(line, { x: margin, y, size: fontSize, font, color: PDFLib.rgb(0.15, 0.17, 0.22) });
             y -= lineHeight; line = word;
           } else { line = testLine; }
-        }
-        if (line) {
-          if (y < margin + lineHeight) { page = pdfDoc.addPage([pageW, pageH]); y = pageH - margin; }
-          page.drawText(line, { x: margin, y, size: fontSize, font, color: PDFLib.rgb(0.15, 0.17, 0.22) });
-          y -= lineHeight * 1.2;
-        }
+    async function loadPdfJsDocument(pdfBytes) {
+      if (!window.pdfjsLib) throw new Error('PDF.js library failed to load');
+      try {
+        return await pdfjsLib.getDocument({ data: pdfBytes.slice() }).promise;
+      } catch (workerErr) {
+        console.warn('PDF.js worker failed, retrying in-thread:', workerErr);
+        return await pdfjsLib.getDocument({ data: pdfBytes.slice(), disableWorker: true }).promise;
       }
-      return await pdfDoc.save();
     }
 
     async function ingestPdfBytes(pdfBytes, name, type) {
       const docId = 'doc_' + Math.random().toString(36).slice(2, 10);
-      const pdfJsDoc = await pdfjsLib.getDocument({ data: pdfBytes.slice() }).promise;
+      const pdfJsDoc = await loadPdfJsDocument(pdfBytes);
       const pageCount = pdfJsDoc.numPages;
 
       state.documents.set(docId, { id: docId, name, type, pdfBytes, pdfJsDoc, pageCount });
@@ -684,8 +698,10 @@
               formFields.push({ name: a.fieldName, type: 'text', rect: a.rect, value: a.fieldValue || '', multiLine: !!a.multiLine });
             } else if (a.fieldType === 'Btn' && a.checkBox) {
               formFields.push({ name: a.fieldName, type: 'checkbox', rect: a.rect, value: a.fieldValue && a.fieldValue !== 'Off' });
-            }
-          }
+      refreshIcons({ nodes: [grid] });
+    }
+      refreshIcons({ nodes: [exportSplitBtn] });
+    }
         }
         const thumbVp = pdfPage.getViewport({ scale: 0.35 });
         const thumbCanvas = document.createElement('canvas');
@@ -1290,7 +1306,7 @@
         const savedPath = await saveBytesToDestination(bytes, filename);
         if (statusEl) {
           statusEl.innerHTML = '<span class="inline-flex items-center gap-1 text-[11px] text-ok font-medium"><i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>Saved</span>';
-          lucide.createIcons({ nodes: [statusEl] });
+          refreshIcons({ nodes: [statusEl] });
         }
         showToast(savedPath ? 'Saved "' + filename + '"' : 'Downloaded "' + filename + '"', 'success');
       } catch (err) {
@@ -1331,7 +1347,7 @@
       });
       const modal = document.getElementById('splitExportModal');
       modal.classList.remove('hidden'); modal.classList.add('flex');
-      lucide.createIcons({ nodes: [modal] });
+      refreshIcons({ nodes: [modal] });
     }
 
     function closeSplitExportModal() {
