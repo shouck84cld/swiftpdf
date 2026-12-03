@@ -34,6 +34,29 @@
       }
     }
 
+    // Loads files the OS handed to SwiftPDF (right-click > Open in SwiftPDF, Send to, Open with).
+    var pendingOpenChain = Promise.resolve();
+    function openPendingFiles() {
+      pendingOpenChain = pendingOpenChain.then(async function() {
+        var paths = await tauriInvoke('take_pending_files');
+        if (!paths || paths.length === 0) return;
+        var files = [];
+        for (var i = 0; i < paths.length; i++) {
+          try {
+            var opened = await tauriInvoke('read_file_for_open', { path: paths[i] });
+            files.push(new File([base64ToUint8(opened.data_base64)], opened.name));
+          } catch (err) {
+            showToast('Could not open ' + basenameOfPath(paths[i]) + ': ' + err, 'error');
+          }
+        }
+        if (files.length > 0) await ingestFiles(files);
+      }).catch(function(err) {
+        console.error(err);
+        showToast('Could not open files: ' + (err && err.message ? err.message : err), 'error');
+      });
+      return pendingOpenChain;
+    }
+
     function uint8ToBase64(bytes) {
       var binary = '';
       var chunk = 0x8000;
@@ -106,6 +129,15 @@
         } catch (err) {
           console.warn('Tauri init warning:', err);
         }
+        // Files sent from Explorer / Finder ("Open in SwiftPDF")
+        try {
+          if (window.__TAURI__.event && typeof window.__TAURI__.event.listen === 'function') {
+            await window.__TAURI__.event.listen('files-pending', function() { openPendingFiles(); });
+          }
+        } catch (err) {
+          console.warn('Open-with listener warning:', err);
+        }
+        openPendingFiles();
       }
     });
 

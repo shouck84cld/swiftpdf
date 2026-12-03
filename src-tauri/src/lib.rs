@@ -5,8 +5,8 @@ use std::fs;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::mpsc;
-use tauri::AppHandle;
+use std::sync::{mpsc, Mutex};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_store::StoreExt;
 
@@ -15,6 +15,80 @@ const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 const SETTINGS_FILE: &str = "settings.json";
 const SAVE_FOLDER_KEY: &str = "saveFolder";
+
+/// File types SwiftPDF accepts from Explorer / Finder ("Open in SwiftPDF").
+const OPENABLE_EXTS: [&str; 6] = ["pdf", "png", "jpg", "jpeg", "webp", "docx"];
+
+/// Files handed to the app by the OS, waiting for the window to pick them up.
+struct PendingFiles(Mutex<Vec<String>>);
+
+fn is_openable(path: &Path) -> bool {
+    path.is_file()
+        && path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| OPENABLE_EXTS.contains(&e.to_lowercase().as_str()))
+            .unwrap_or(false)
+}
+
+/// Picks the openable file paths out of a command line (the .exe itself is skipped).
+fn collect_openable(args: &[String]) -> Vec<String> {
+    args.iter()
+        .filter(|a| is_openable(Path::new(a.as_str())))
+        .cloned()
+        .collect()
+}
+
+/// Queues files for the window, tells the page to load them, and brings the window forward.
+fn queue_files(app: &AppHandle, paths: Vec<String>) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+    if paths.is_empty() {
+        return;
+    }
+    if let Some(state) = app.try_state::<PendingFiles>() {
+        if let Ok(mut list) = state.0.lock() {
+            list.extend(paths);
+        }
+    }
+    let _ = app.emit("files-pending", ());
+}
+
+/// Returns (and clears) the files waiting to be opened.
+#[tauri::command]
+fn take_pending_files(state: tauri::State<'_, PendingFiles>) -> Vec<String> {
+    match state.0.lock() {
+        Ok(mut list) => std::mem::take(&mut *list),
+        Err(_) => Vec::new(),
+    }
+}
+
+#[derive(Serialize)]
+struct OpenedFile {
+    name: String,
+    data_base64: String,
+}
+
+/// Reads one file the OS asked SwiftPDF to open.
+#[tauri::command]
+async fn read_file_for_open(path: String) -> Result<OpenedFile, String> {
+    let p = PathBuf::from(&path);
+    if !is_openable(&p) {
+        return Err(format!("Not a supported file: {}", path));
+    }
+    let bytes = fs::read(&p).map_err(|e| format!("Cannot read {}: {}", path, e))?;
+    let name = p
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "document".to_string());
+    Ok(OpenedFile {
+        name,
+        data_base64: BASE64.encode(bytes),
+    })
+}
 
 #[derive(Serialize)]
 struct DocxConvertResult {
@@ -308,16 +382,39 @@ async fn convert_docx_to_pdf(file_name: String, data_base64: String) -> DocxConv
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let args: Vec<String> = std::env::args().collect();
+    let startup_files = collect_openable(&args);
+
     tauri::Builder::default()
+        // Must be first: a second launch (e.g. right-click > Open in SwiftPDF while the
+        // app is already open) hands its files to the running window and exits.
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            queue_files(app, collect_openable(&argv));
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_store::Builder::new().build())
+        .manage(PendingFiles(Mutex::new(startup_files)))
         .invoke_handler(tauri::generate_handler![
             get_save_folder,
             pick_save_folder,
             save_pdf_to_folder,
             detect_docx_engine,
-            convert_docx_to_pdf
+            convert_docx_to_pdf,
+            take_pending_files,
+            read_file_for_open
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running SwiftPDF");
+        .build(tauri::generate_context!())
+        .expect("error while running SwiftPDF")
+        .run(|_app, _event| {
+            // macOS delivers "Open With" files as an event instead of command-line arguments.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &_event {
+                let paths: Vec<String> = urls
+                    .iter()
+                    .filter_map(|u| u.to_file_path().ok())
+                    .map(|p| p.to_string_lossy().to_string())
+                    .collect();
+                queue_files(_app, collect_openable(&paths));
+            }
+        });
 }
